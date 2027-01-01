@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Szafa Dress-Up Studio</title>
+<meta name="claude:search" content="Szafa is a dress-up and fashion design game. Edit a realistic 3D avatar (hair, face shape, skin, gender, height), dress it from a wardrobe of hundreds of clothes and costumes, and design your own garments with drawing, colours, patterns, stickers and words.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Dress an avatar, and design clothes for it.">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app" data-mode="home">
+  <div id="room" aria-hidden="true"><i class="wall"></i><i class="skirting"></i><i class="floor"></i><i class="rug"></i></div>
+  <div id="view"><canvas id="stage" aria-label="Your avatar. Drag to turn it around." role="img"></canvas><p id="loading">Ironing the clothes…</p></div>
+
+  <nav id="places" aria-label="Places in the room">
+    <button id="go-wardrobe" class="place" type="button"><span class="art"></span><span class="tag">Wardrobe</span></button>
+    <button id="go-avatar" class="place" type="button"><span class="art"></span><span class="tag">Avatar</span></button>
+    <button id="go-editor" class="place" type="button"><span class="art"></span><span class="tag">Design clothes</span></button>
+  </nav>
+  <button id="help" type="button" aria-label="How it works"></button>
+  <div id="dock" role="toolbar" aria-label="Avatar controls"></div>
+
+  <section id="panel" aria-live="off" hidden></section>
+  <section id="studio" hidden></section>
+  <section id="tour" role="dialog" aria-modal="true" aria-label="Pins shows you around" hidden></section>
+  <div id="toast" role="status"></div>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
