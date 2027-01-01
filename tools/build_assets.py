@@ -73,6 +73,7 @@ for g, k in (('female', 'F'), ('male', 'M')):
         M[k + 'h' + h] = delta((f'macrodetails/height/{g}-young-averagemuscle-averageweight-{h}height', 1))
         M[k + 'w' + h] = delta((f'macrodetails/universal-{g}-young-averagemuscle-{h}weight', 1))
     M[k + 'mus'] = delta((f'macrodetails/universal-{g}-young-maxmuscle-averageweight', 1))
+    M[k + 'soft'] = delta((f'macrodetails/universal-{g}-young-minmuscle-averageweight', 1))
 def both(n): return [(n, 1), (n.replace('/l-', '/r-'), 1)]
 for s in ('oval', 'round', 'square', 'rectangular', 'triangular', 'invertedtriangular', 'diamond'):
     M['shape_' + s] = delta(('head/head-' + s, 1))
@@ -110,6 +111,13 @@ pairs = {  # slider: (minus, plus)
 for k, (a, b) in pairs.items():
     for s, n in (('-', a), ('+', b)):
         M[k + s] = delta(*(both(n) if '/l-' in n else [(n, 1)]))
+# figure sliders, each on its own part of the body (how far they go is set in js/body.js)
+cup = 'breast/female-young-averagemuscle-averageweight-'
+for k, a, b in (('shoulders', 'measure/measure-shoulder-dist-decr', 'measure/measure-shoulder-dist-incr'),
+                ('breasts', cup + 'mincup-averagefirmness', cup + 'maxcup-averagefirmness'),
+                ('hips', 'hip/hip-scale-horiz-decr', 'hip/hip-scale-horiz-incr'),
+                ('buttocks', 'buttocks/buttocks-volume-decr', 'buttocks/buttocks-volume-incr')):
+    M[k + '-'], M[k + '+'] = delta((a, 1)), delta((b, 1))
 # a friendlier resting face than MakeHuman's neutral one
 expr = 'expression/units/caucasian/'
 M['calm'] = delta((expr + 'mouth-corner-puller', .42), (expr + 'eyebrows-left-inner-up', .5), (expr + 'eyebrows-right-inner-up', .5))

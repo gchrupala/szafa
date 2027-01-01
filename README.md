@@ -2,7 +2,7 @@
 
 A dress-up and fashion-design app. Pins, a hedgehog tailor, shows you round; then you edit an avatar, dress it from the wardrobe, or design clothes at the sewing table.
 
-- **Avatar**: realistic 3D body with adjustable gender, height, build, skin, hair, face shape and features.
+- **Avatar**: realistic 3D body with adjustable gender, height, build, figure (shoulders, breasts, hips and buttocks separately), skin, hair, face shape and features.
 - **Wardrobe**: about 680 pieces in 260 cuts, plus ready outfits and costumes. Worn pieces can be recoloured.
 - **Sewing table**: choose a garment and type, then colour, pattern, draw, add stickers or words, front and back. Finishing smooths the lines and turns the art into embroidery and patches; the original can be kept instead.
 

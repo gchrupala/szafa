@@ -1,6 +1,6 @@
 // Szafa: the room, the wardrobe and the avatar mirror. The sewing table lives in editor.js.
 import { Doll, THREE, lightRoom, makeRenderer, HAIR_COLORS } from './stage.js';
-import { POSES, FACE_SHAPES } from './body.js';
+import { POSES, FACE_SHAPES, BUILD, MUSCLE } from './body.js';
 import { CUTS } from './cuts.js';
 import { ITEMS, ITEM, SETS, CATS, PALETTE } from './catalog.js';
 import { sprite, thumbURL, COLS, TW, TH } from './thumbs.js';
@@ -201,6 +201,7 @@ const FEATURES = {
   Eyes: [['eyeSize', 'Size'], ['eyeSpace', 'Spacing'], ['eyeTilt', 'Tilt'], ['eyeOpen', 'Openness'], ['eyeFold', 'Eyelid fold']], Eyebrows: [['browHeight', 'Height'], ['browAngle', 'Angle']], Nose: [['noseWidth', 'Width'], ['noseLength', 'Length'], ['noseOut', 'Forward'], ['noseBridge', 'Bridge'], ['noseTip', 'Tip'], ['nostrils', 'Nostrils']],
   Mouth: [['mouthWidth', 'Width'], ['upperLip', 'Upper lip'], ['lowerLip', 'Lower lip'], ['mouthHeight', 'Height']], 'Ears and neck': [['earSize', 'Ear size'], ['earOut', 'Ears out'], ['earPoint', 'Elf ears', 0], ['neckWidth', 'Neck width']],
 };
+const PARTS = [['shoulders', 'Shoulders'], ['breasts', 'Breasts'], ['hips', 'Hips'], ['buttocks', 'Buttocks']];
 const MOODS = [[null, 'Calm'], ['smile', 'Smiling'], ['happy', 'Happy'], ['surprised', 'Surprised'], ['sad', 'Sad'], ['serious', 'Serious']];
 let avTab = 'Body';
 function drawAvatar() {
@@ -210,7 +211,8 @@ function drawAvatar() {
   const fill = () => {
     frame = avTab === 'Body' ? null : 'face'; zoom = 1; if (frame) yawTo = avTab === 'Hair' ? -.5 : -.12; pendingBuild = true; let k = [];
     if (avTab === 'Body') { const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Gender' }, [['Female', 0], ['In between', .5], ['Male', 1]].map(([n, v]) => h('button', { 'aria-pressed': Math.abs(a.gender - v) < .01, onclick: e => { set('gender', v); g.querySelector('input').value = v; for (const b of seg.children) b.setAttribute('aria-pressed', b === e.target); } }, n))), g = slider('Fine-tune', a.gender, v => { set('gender', v); for (const b of seg.children) b.setAttribute('aria-pressed', false); }, { min: 0, max: 1 });
-      k = [field('Gender', seg, g), field('Height', slider('Height', a.height, v => set('height', v), { min: 140, max: 205, step: 1, show: v => `${v} cm` })), field('Build', slider('Slim to broad', a.build || 0, v => set('build', v)), slider('Muscle', a.muscle || 0, v => set('muscle', v), { min: 0, max: 1 }))]; }
+      k = [field('Gender', seg, g), field('Height', slider('Height', a.height, v => set('height', v), { min: 140, max: 205, step: 1, show: v => `${v} cm` })), field('Build', slider('Slim to broad', a.build || 0, v => set('build', v), { min: BUILD[0], max: BUILD[1] }), slider('Soft to muscular', a.muscle || 0, v => set('muscle', v), { min: MUSCLE[0], max: MUSCLE[1] })),
+        field('Figure', ...PARTS.map(([p, n]) => slider(n, a.figure?.[p] || 0, v => set('figure', { ...a.figure, [p]: v }))), h('button', { class: 'btn', onclick: () => { set('figure', {}); fill(); } }, 'Reset figure'))]; }
     if (avTab === 'Skin') k = [field('Skin colour', swatches(a.skin, c => set('skin', c), SKINS, 'Skin colour'))];
     if (avTab === 'Hair') k = [field('Style', pics(HAIRS, a.hair, 'hair', v => set('hair', v))), field('Hair colour', swatches(a.hairColor, c => set('hairColor', c), HAIR_COLORS, 'Hair colour')), field('Eyebrow colour', swatches(a.browColor || a.hairColor, c => set('browColor', c), HAIR_COLORS, 'Eyebrow colour'), h('button', { class: 'btn small', onclick: () => { set('browColor', null); drawAvatar(); } }, 'Match my hair'))];
     if (avTab === 'Face shape') k = [field('Shape', pics(FACE_SHAPES.map(s => [s, SHAPES[s]]), a.shape, 'shapes', v => set('shape', v)))];
@@ -221,7 +223,7 @@ function drawAvatar() {
     body.replaceChildren(...k); body.scrollTop = 0;
   };
   const bar = h('div', { class: 'chips', role: 'group', 'aria-label': 'What to change' }, tabs.map(t => h('button', { class: 'chip', 'aria-pressed': t === avTab, onclick: e => { avTab = t; for (const b of bar.children) b.setAttribute('aria-pressed', b === e.target); fill(); } }, t)));
-  panel.replaceChildren(head('Your avatar', h('button', { class: 'btn small', onclick: () => { const r = (l, v) => l[Math.random() * l.length | 0], old = structuredClone(a); Object.assign(a, { gender: r([0, 0, 1, 1, .5]), height: 155 + Math.random() * 32 | 0, build: Math.random() * 1.1 - .5, muscle: Math.random() * .7, shape: r(FACE_SHAPES), skin: r(Object.values(SKINS).slice(0, 11)), hair: r(HAIRS)[0], hairColor: r(Object.values(HAIR_COLORS)), browColor: null, eyes: r(Object.values(EYES))[0], brows: 'eyebrow' + String(1 + Math.random() * 12 | 0).padStart(3, '0'), face: Object.fromEntries(Object.values(FEATURES).flat().filter(f => f[0] !== 'earPoint').map(f => [f[0], +(Math.random() * 1.1 - .55).toFixed(2)])) }); refresh(); drawAvatar(); toast('Here is someone new.', 'Undo', () => { state.av = old; refresh(); drawAvatar(); }); } }, 'Random')), bar, body); fill();
+  panel.replaceChildren(head('Your avatar', h('button', { class: 'btn small', onclick: () => { const r = (l, v) => l[Math.random() * l.length | 0], old = structuredClone(a); Object.assign(a, { gender: r([0, 0, 1, 1, .5]), height: 155 + Math.random() * 32 | 0, build: +(Math.random() * 2 - .8).toFixed(2), muscle: +(Math.random() * 1.3 - .4).toFixed(2), figure: Object.fromEntries(PARTS.map(([p]) => [p, +(Math.random() * 1.2 - .6).toFixed(2)])), shape: r(FACE_SHAPES), skin: r(Object.values(SKINS).slice(0, 11)), hair: r(HAIRS)[0], hairColor: r(Object.values(HAIR_COLORS)), browColor: null, eyes: r(Object.values(EYES))[0], brows: 'eyebrow' + String(1 + Math.random() * 12 | 0).padStart(3, '0'), face: Object.fromEntries(Object.values(FEATURES).flat().filter(f => f[0] !== 'earPoint').map(f => [f[0], +(Math.random() * 1.1 - .55).toFixed(2)])) }); refresh(); drawAvatar(); toast('Here is someone new.', 'Undo', () => { state.av = old; refresh(); drawAvatar(); }); } }, 'Random')), bar, body); fill();
 }
 
 // ---------------------------------------------------------------- sync with GitHub

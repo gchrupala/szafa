@@ -203,13 +203,20 @@ const topV = (() => { let b = 0; for (let v = 0; v < 13380; v++) if (ref[v * 3 +
 const lowV = (() => { let b = 0; for (let v = 0; v < 13380; v++) if (ref[v * 3 + 1] < ref[b * 3 + 1]) b = v; return b; })();
 export const FACE_SHAPES = ['oval', 'round', 'square', 'rectangular', 'triangular', 'invertedtriangular', 'diamond'];
 
-/** avatar: {gender 0..1, height cm, build -1..1, muscle 0..1, shape, mood, face:{slider:-1..1}}, heel in dm */
+/** How far each figure slider goes: morph strength at -1 and at +1. */
+export const FIGURE = { shoulders: [2.2, 1.9], breasts: [1, 1], hips: [.8, 1.1], buttocks: [1.2, 1.5] };
+/** Ends of the build and muscle sliders. Past 1 the morphs are stretched beyond what they were drawn for. */
+export const BUILD = [-1.6, 2.4], MUSCLE = [-1, 1.5];
+
+/** avatar: {gender 0..1, height cm, build, muscle, figure:{shoulders, breasts, hips, buttocks: -1..1}, shape, mood, face:{slider:-1..1}}, heel in dm */
 export function buildBody(av, poseName = 'relaxed', heel = 0) {
   const P = Float32Array.from(arr('base')), g = av.gender, f = 1 - g;
   addMorph(P, 'F', f); addMorph(P, 'M', g);
   const b = av.build || 0, bk = b > 0 ? 'wmax' : 'wmin';
   addMorph(P, 'F' + bk, f * Math.abs(b)); addMorph(P, 'M' + bk, g * Math.abs(b));
-  addMorph(P, 'Fmus', f * (av.muscle || 0)); addMorph(P, 'Mmus', g * (av.muscle || 0));
+  const mu = av.muscle || 0, mk = mu < 0 ? 'soft' : 'mus';
+  addMorph(P, 'F' + mk, f * Math.abs(mu)); addMorph(P, 'M' + mk, g * Math.abs(mu));
+  for (const [s, [lo, hi]] of Object.entries(FIGURE)) { const v = av.figure?.[s] || 0; addMorph(P, s + (v < 0 ? '-' : '+'), v < 0 ? -v * lo : v * hi); }
   const tall = () => P[topV * 3 + 1] - P[lowV * 3 + 1], h0 = tall(), want = av.height / 10, dir = want > h0 ? 'hmax' : 'hmin';
   addMorph(P, 'F' + dir, f * .05); addMorph(P, 'M' + dir, g * .05);
   const per = (tall() - h0) / .05, k = clamp((want - h0) / per, 0, 1);
@@ -258,7 +265,29 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
   for (let v = 0; v < NV; v++) Q[v * 3 + 1] -= lo;
   info.bones.forEach((b, i) => { const w = O[i].w; J[b[0]] = [w[0], w[1] - lo, w[2]]; });
   const hi = boneIdx.head, hr = R[hi];
-  return { P, Q, J, heel, floor: 0, tights: stencil(Q), headR: hr, headT: [TT[hi][0], TT[hi][1] - lo, TT[hi][2]], height: av.height, mulV };
+  return { P, Q, J, heel, floor: 0, tights: clearSkin(stencil(Q), Q), headR: hr, headT: [TT[hi][0], TT[hi][1] - lo, TT[hi][2]], height: av.height, mulV };
+}
+// Cloth is built on the tights mesh, and strong morphs can push the skin through it. Every tights point
+// knows the skin points next to it, and moves out until none of them is above it.
+const NEAR = 6, skinNear = (() => {
+  const C = .25, key = (x, y, z) => (Math.floor(x / C) + 200) * 160000 + (Math.floor(y / C) + 200) * 400 + Math.floor(z / C) + 200, grid = new Map(), out = new Int32Array(T.n * NEAR).fill(-1);
+  for (const v of new Set(arr('body.v'))) { const k = key(ref[v * 3], ref[v * 3 + 1], ref[v * 3 + 2]); grid.has(k) ? grid.get(k).push(v) : grid.set(k, [v]); }
+  for (let i = 0; i < T.n; i++) {
+    const x = TR[i * 3], y = TR[i * 3 + 1], z = TR[i * 3 + 2], l = [];
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const v of grid.get(key(x + a * C, y + b * C, z + c * C)) || []) { const d = Math.hypot(ref[v * 3] - x, ref[v * 3 + 1] - y, ref[v * 3 + 2] - z); if (d < C) l.push([d, v]); }
+    l.sort((p, q) => p[0] - q[0]).slice(0, NEAR).forEach((p, k) => out[i * NEAR + k] = p[1]);
+  }
+  return out;
+})();
+function clearSkin(t, Q) {
+  const N = normalsOf(t, T.tri), { st, l } = T.nb; let up = new Float32Array(T.n);
+  for (let i = 0; i < T.n; i++) for (let k = i * NEAR; k < (i + 1) * NEAR && skinNear[k] >= 0; k++) {
+    const v = skinNear[k] * 3, x = Q[v] - t[i * 3], y = Q[v + 1] - t[i * 3 + 1], z = Q[v + 2] - t[i * 3 + 2], h = x * N[i * 3] + y * N[i * 3 + 1] + z * N[i * 3 + 2];
+    if (h > up[i] && h > .5 * Math.hypot(x - h * N[i * 3], y - h * N[i * 3 + 1], z - h * N[i * 3 + 2])) up[i] = Math.min(h, .3); // only points above it, not ones further along a curve
+  }
+  for (let q = 0; q < 2; q++) { const b = up.slice(); for (let i = 0; i < T.n; i++) { let s = 0; for (let j = st[i]; j < st[i + 1]; j++) s += b[l[j]]; up[i] = Math.max(b[i], s / (st[i + 1] - st[i])); } }
+  for (let i = 0; i < T.n; i++) for (let c = 0; c < 3; c++) t[i * 3 + c] += N[i * 3 + c] * up[i];
+  return t;
 }
 /** Vertices of a fitted part (hair, brows, lashes, eyes, shoes) on the posed body. */
 export function fitProxy(name, body, scaleOf) {
