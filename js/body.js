@@ -216,7 +216,9 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
   addMorph(P, 'F' + bk, f * Math.abs(b)); addMorph(P, 'M' + bk, g * Math.abs(b));
   const mu = av.muscle || 0, mk = mu < 0 ? 'soft' : 'mus';
   addMorph(P, 'F' + mk, f * Math.abs(mu)); addMorph(P, 'M' + mk, g * Math.abs(mu));
-  for (const [s, [lo, hi]] of Object.entries(FIGURE)) { const v = av.figure?.[s] || 0; addMorph(P, s + (v < 0 ? '-' : '+'), v < 0 ? -v * lo : v * hi); }
+  // less can only be taken away where there is something: a male chest is flat already, and a slim one has lost some
+  const bust = f * (1 + .3 * Math.min(0, b));
+  for (const [s, [lo, hi]] of Object.entries(FIGURE)) { const v = av.figure?.[s] || 0; addMorph(P, s + (v < 0 ? '-' : '+'), v < 0 ? -v * lo * (s === 'breasts' ? bust : 1) : v * hi); }
   const tall = () => P[topV * 3 + 1] - P[lowV * 3 + 1], h0 = tall(), want = av.height / 10, dir = want > h0 ? 'hmax' : 'hmin';
   addMorph(P, 'F' + dir, f * .05); addMorph(P, 'M' + dir, g * .05);
   const per = (tall() - h0) / .05, k = clamp((want - h0) / per, 0, 1);
