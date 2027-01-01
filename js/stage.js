@@ -113,18 +113,21 @@ export class Doll {
     const items = outfit.map(d => ({ d, cut: resolve(d) })).filter(x => x.cut).sort((a, b) => this.layer(a, opts, outfit) - this.layer(b, opts, outfit));
     const heel = Math.max(0, ...items.map(x => x.cut.heel || 0));
     const body = this.body = buildBody(av, opts.pose, heel), fit = this.fit = new Fitting(body);
-    const topOn = items.some(x => x.cut.top || (x.cut.skirt?.top > 4)), bare = items.some(x => x.cut.top && ['strapless', 'straps', 'halter', 'one', 'off', 'bra'].includes(x.cut.top.neck.type)) || (av.gender < .5 && topOn) || items.some(x => x.cut.top?.neck.deep > 1.2);
+    const topOn = items.some(x => x.cut.slot !== 'outer' && (x.cut.top || x.cut.skirt?.top > 4));
     const under = { fabric: 'cotton', color: this.mannequin ? '#e9e4de' : '#f3efe9', ease: .012, gap: .006, loose: 1, thick: .02 };
-    const tank = { ...under, top: { neck: bare ? { type: 'strapless', top: LAND.chestTop } : { type: 'scoop', w: .95, deep: 1.25, back: .7 }, hem: bare ? LAND.chestBottom : 1.05, sleeve: null, hole: -.1 } };
-    const brief = items.find(x => x.cut.legs?.brief), barePart = items.find(x => x.cut.top && bare && x.cut.slot !== 'outer');
+    const tank = { ...under, top: { neck: { type: 'scoop', w: .95, deep: 1.25, back: .7 }, hem: 1.05, sleeve: null, hole: -.1 } };
+    const brief = items.find(x => x.cut.legs?.brief);
     const short = Math.min(.47, ...items.filter(x => x.cut.legs?.end != null).map(x => x.cut.legs.end - .07)); // never longer than what is worn over them
     const shorts = { ...under, legs: { waist: LAND.pantTop, end: short } };
     const plain = { color: '#aaa4a8' }, band = { ...under, top: { neck: { type: 'strapless', top: LAND.chestTop }, hem: LAND.chestBottom, sleeve: null, hole: -.1 } };
     const set = opts.bare !== 'underwear' ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: plain, under: 1 }, ...(av.gender < .75 || av.figure?.breasts > .2 ? [{ cut: band, d: plain, under: 1 }] : [])];
-    // worn underwear takes the place of the built-in set; a plain half is added where only one is worn
+    // worn underwear takes the place of the built-in shorts and vest; nothing is added at the chest that was not chosen
     const low = items.some(x => x.cut.slot === 'under'), up = items.some(x => x.cut.slot === 'undertop');
-    const rest = low || up ? [...(low || items.some(x => x.cut.legs?.brief) ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: { color: under.color }, under: 1 }]), ...(up || av.gender >= .75 || items.some(x => x.cut.legs?.brief && x.cut.top) ? [] : [{ cut: band, d: { color: under.color }, under: 1 }])] : null;
-    const layers = rest ? [...rest, ...items] : opts.bare ? [...set, ...items] : [...(brief ? [] : [{ cut: shorts, d: { color: under.color }, under: 1 }]), ...(brief?.cut.top ? [] : [{ cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }]), ...items];
+    const rest = low || up ? (low || brief ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: { color: under.color }, under: 1 }]) : null;
+    const layers = rest ? [...rest, ...items] : opts.bare ? [...set, ...items] : [...(brief ? [] : [{ cut: shorts, d: { color: under.color }, under: 1 }]), ...(topOn ? [] : [{ cut: tank, d: { color: under.color }, under: 1 }]), ...items];
+    // sheer skirts and trousers would show shorts nobody chose: those take the colour of the skin
+    const airy = x => x.cut.slot !== 'socks' && (x.cut.legs || x.cut.skirt) && FABRICS[x.d.fabric || x.cut.fabric || 'cotton']?.alpha;
+    if (!this.mannequin && !opts.bare && items.some(airy)) for (const l of layers) if (l.under && l.cut.legs) Object.assign(l, { cut: { ...l.cut, ease: .004, gap: .004, thick: .002 }, d: { color: av.skin }, lining: 1 });
     for (const l of layers) if (hasShell(l.cut)) l.cd = cutAll(l.cut);
     const solid = l => l.cd && !FABRICS[l.d.fabric || l.cut.fabric || 'cotton']?.alpha && !l.cut.net;
     layers.forEach((l, i) => { // trim away cloth that is fully hidden under another layer
@@ -158,7 +161,8 @@ export class Doll {
     let mat;
     if (main.length) {
       const fab = d.fabric || cut.fabric || 'cotton';
-      if (l.under) mat = clothMaterial({ fabric: 'cotton', color: d.color });
+      if (l.lining) mat = new THREE.MeshPhysicalMaterial({ color: d.color, roughness: .56, sheen: .12, sheenRoughness: .5, sheenColor: new THREE.Color(d.color).lerp(new THREE.Color('#ff9a7a'), .4) });
+      else if (l.under) mat = clothMaterial({ fabric: 'cotton', color: d.color });
       else {
         const win = l.win = windowOf(main); win.neck = cut.top ? 5.62 - (cut.top.neck.deep ?? .55) : win.y[0];
         const a = canvasTex(d, cut, win, false, this.S), b = canvasTex(d, cut, win, true, this.S);
