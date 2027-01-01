@@ -103,7 +103,7 @@ export class Doll {
   clear() { disposeOf(this.group); this.group.clear(); }
   add(geo, mat, name, shadow = true) { const m = new THREE.Mesh(geo, mat); m.name = name; m.castShadow = shadow; m.receiveShadow = true; this.group.add(m); return m; }
 
-  /** outfit: list of designs. opts: {pose, tuck, bare: no underwear either} */
+  /** outfit: list of designs. opts: {pose, tuck, bare: true for no underwear either, 'underwear' for a plain set of it} */
   build(av, outfit, opts = {}) {
     this.clear(); this.parts = {};
     const items = outfit.map(d => ({ d, cut: resolve(d) })).filter(x => x.cut).sort((a, b) => this.layer(a, opts, outfit) - this.layer(b, opts, outfit));
@@ -114,7 +114,9 @@ export class Doll {
     const tank = { ...under, top: { neck: bare ? { type: 'strapless', top: LAND.chestTop } : { type: 'scoop', w: .95, deep: 1.25, back: .7 }, hem: bare ? LAND.chestBottom : 1.05, sleeve: null, hole: -.1 } };
     const brief = items.find(x => x.cut.legs?.brief), barePart = items.find(x => x.cut.top && bare && x.cut.slot !== 'outer');
     const shorts = { ...under, legs: brief ? { waist: LAND.pantTop, brief: 1.15 } : { waist: LAND.pantTop, end: .47 } };
-    const layers = opts.bare ? [...items] : [{ cut: shorts, d: { color: brief?.d.color || under.color }, under: 1 }, { cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }, ...items];
+    const plain = { color: '#aaa4a8' }, band = { ...under, top: { neck: { type: 'strapless', top: LAND.chestTop }, hem: LAND.chestBottom, sleeve: null, hole: -.1 } };
+    const set = opts.bare !== 'underwear' ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: plain, under: 1 }, ...(av.gender < .75 || av.figure?.breasts > .2 ? [{ cut: band, d: plain, under: 1 }] : [])];
+    const layers = opts.bare ? [...set, ...items] : [{ cut: shorts, d: { color: brief?.d.color || under.color }, under: 1 }, { cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }, ...items];
     for (const l of layers) if (hasShell(l.cut)) l.cd = cutAll(l.cut);
     const solid = l => l.cd && !FABRICS[l.d.fabric || l.cut.fabric || 'cotton']?.alpha && !l.cut.net;
     layers.forEach((l, i) => { // trim away cloth that is fully hidden under another layer

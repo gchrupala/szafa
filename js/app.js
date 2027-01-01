@@ -109,7 +109,7 @@ function tick() {
 }
 let pendingBuild = false;
 const HIDES = new Set(['head', 'face', 'mask', 'ears', 'back']); // nothing may cover the face while it is being edited
-const undressed = () => app.dataset.mode === 'avatar' && avTab === 'Body'; // body shape is judged without clothes
+const undressed = () => app.dataset.mode === 'avatar' && avTab === 'Body'; // body shape is judged without clothes, in underwear if state.undies
 const outfit = () => showing || (undressed() ? [] : frame === 'face' ? state.worn.filter(d => !HIDES.has(CUTS[d.cut].slot)) : state.worn);
 const FRINGES = new Set(['short03', 'bob01', 'bob02', 'braid01']); // these hang over an eye
 const pinned = () => frame === 'face' && (avTab === 'Features' || avTab === 'Face shape') && FRINGES.has(state.av.hair);
@@ -117,7 +117,7 @@ const pinned = () => frame === 'face' && (avTab === 'Features' || avTab === 'Fac
 function show(list) { showing = list; pendingBuild = true; }
 const refresh = () => { pendingBuild = true; save(); };
 function rebuild() {
-  doll.build(pinned() ? { ...state.av, hair: 'ponytail01' } : state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck, bare: undressed() });
+  doll.build(pinned() ? { ...state.av, hair: 'ponytail01' } : state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck, bare: undressed() && (state.undies ? 'underwear' : true) });
   const b = new THREE.Box3(), c = new THREE.Box3(); doll.group.rotation.y = 0; doll.group.updateMatrixWorld(true); doll.group.traverse(m => { if (m.isMesh) { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox); if (m.name === 'cloth' || m.name === 'extra') c.union(m.geometry.boundingBox); } }); doll.wear = c.isEmpty() ? null : [c.min.y, c.max.y]; doll.top = b.max.y; dirty = true; $('#loading')?.remove();
 }
 { // drag turns, wheel and pinch zoom
@@ -211,7 +211,8 @@ function drawAvatar() {
   const fill = () => {
     frame = avTab === 'Body' ? null : 'face'; zoom = 1; if (frame) yawTo = avTab === 'Hair' ? -.5 : -.12; pendingBuild = true; let k = [];
     if (avTab === 'Body') { const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Gender' }, [['Female', 0], ['In between', .5], ['Male', 1]].map(([n, v]) => h('button', { 'aria-pressed': Math.abs(a.gender - v) < .01, onclick: e => { set('gender', v); g.querySelector('input').value = v; for (const b of seg.children) b.setAttribute('aria-pressed', b === e.target); } }, n))), g = slider('Fine-tune', a.gender, v => { set('gender', v); for (const b of seg.children) b.setAttribute('aria-pressed', false); }, { min: 0, max: 1 });
-      k = [field('Gender', seg, g), field('Height', slider('Height', a.height, v => set('height', v), { min: 140, max: 205, step: 1, show: v => `${v} cm` })), field('Build', slider('Slim to broad', a.build || 0, v => set('build', v), { min: BUILD[0], max: BUILD[1] }), slider('Soft to muscular', a.muscle || 0, v => set('muscle', v), { min: MUSCLE[0], max: MUSCLE[1] })),
+      const wear = h('div', { class: 'seg', role: 'group', 'aria-label': 'Underwear' }, [['Off', false], ['On', true]].map(([n, v]) => h('button', { 'aria-pressed': !!state.undies === v, onclick: e => { state.undies = v; refresh(); for (const b of wear.children) b.setAttribute('aria-pressed', b === e.target); } }, n)));
+      k = [field('Underwear on this screen', wear), field('Gender', seg, g), field('Height', slider('Height', a.height, v => set('height', v), { min: 140, max: 205, step: 1, show: v => `${v} cm` })), field('Build', slider('Slim to broad', a.build || 0, v => set('build', v), { min: BUILD[0], max: BUILD[1] }), slider('Soft to muscular', a.muscle || 0, v => set('muscle', v), { min: MUSCLE[0], max: MUSCLE[1] })),
         field('Figure', ...PARTS.map(([p, n]) => slider(n, a.figure?.[p] || 0, v => set('figure', { ...a.figure, [p]: v }))), h('button', { class: 'btn', onclick: () => { set('figure', {}); fill(); } }, 'Reset figure'))]; }
     if (avTab === 'Skin') k = [field('Skin colour', swatches(a.skin, c => set('skin', c), SKINS, 'Skin colour'))];
     if (avTab === 'Hair') k = [field('Style', pics(HAIRS, a.hair, 'hair', v => set('hair', v))), field('Hair colour', swatches(a.hairColor, c => set('hairColor', c), HAIR_COLORS, 'Hair colour')), field('Eyebrow colour', swatches(a.browColor || a.hairColor, c => set('browColor', c), HAIR_COLORS, 'Eyebrow colour'), h('button', { class: 'btn small', onclick: () => { set('browColor', null); drawAvatar(); } }, 'Match my hair'))];
