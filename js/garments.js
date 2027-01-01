@@ -95,6 +95,9 @@ function clip(pos, nrm, d, thick) {
   return { v: out, tri, rim };
 }
 
+// how much each point belongs to the place where the legs meet
+const CROTCH = Float32Array.from({ length: T.n }, (_, i) => { const at = T.at, w = smooth(.62, .2, Math.abs(at.x[i])) * smooth(LAND.crotch - .8, LAND.crotch - .3, at.y[i]) * smooth(LAND.crotch + .6, LAND.crotch + .1, at.y[i]); return at.aw[i] < .1 && w > .01 ? w : 0; });
+
 // ---------------------------------------------------------------- outfit context: one posed body, dressed from the inside out
 export class Fitting {
   constructor(body) {
@@ -179,6 +182,18 @@ export class Fitting {
       const q = i * 3, h = (P[q] - base[q]) * N[q] + (P[q + 1] - base[q + 1]) * N[q + 1] + (P[q + 2] - base[q + 2]) * N[q + 2], m = cl[i] + gap;
       if (h < m) for (let c = 0; c < 3; c++) P[q + c] += N[q + c] * (m - h);
       if (P[q + 1] < .015) P[q + 1] = .015;
+    }
+    if (s.legs && !s.legs.brief) { // where the legs meet, ease the cloth into a smooth arch; the skin there is out of sight
+      const w = CROTCH, mid = (this.J.thigh_l[0] + this.J.thigh_r[0]) / 2;
+      for (let q = 0; q < 24; q++) {
+        const B = Float32Array.from(P);
+        for (let i = 0; i < n; i++) if (w[i]) for (let c = 0; c < 3; c++) { let m = 0; for (let j = st[i]; j < st[i + 1]; j++) m += B[l[j] * 3 + c]; P[i * 3 + c] += (m / (st[i + 1] - st[i]) - B[i * 3 + c]) * w[i] * .7; }
+        for (let i = 0; i < n; i++) if (w[i] && at.lw[i] > .5 && Math.abs(at.x[i]) > .02) { const g = Math.sign(at.x[i]); const least = Math.min(.012, (base[i * 3] - mid) * g - off[i]); if ((P[i * 3] - mid) * g < least) P[i * 3] = mid + least * g; } // broad thighs may cross the middle
+      }
+      for (let i = 0; i < n; i++) if (w[i]) { // further down the thigh the skin can be seen, so the cloth has to clear it again
+        const q = i * 3, h = (P[q] - base[q]) * N[q] + (P[q + 1] - base[q + 1]) * N[q + 1] + (P[q + 2] - base[q + 2]) * N[q + 2], m = (cl[i] + gap - h) * smooth(LAND.crotch - .2, LAND.crotch - .5, at.y[i]);
+        if (m > 0) for (let c = 0; c < 3; c++) P[q + c] += N[q + c] * m;
+      }
     }
     const nr = normalsOf(P, T.tri), mesh = clip(P, nr, d, s.thick ?? .05);
     for (let i = 0; i < n; i++) if (d[i] > -.12) {

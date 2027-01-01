@@ -113,7 +113,8 @@ export class Doll {
     const under = { fabric: 'cotton', color: this.mannequin ? '#e9e4de' : '#f3efe9', ease: .012, gap: .006, loose: 1, thick: .02 };
     const tank = { ...under, top: { neck: bare ? { type: 'strapless', top: LAND.chestTop } : { type: 'scoop', w: .95, deep: 1.25, back: .7 }, hem: bare ? LAND.chestBottom : 1.05, sleeve: null, hole: -.1 } };
     const brief = items.find(x => x.cut.legs?.brief), barePart = items.find(x => x.cut.top && bare && x.cut.slot !== 'outer');
-    const shorts = { ...under, legs: brief ? { waist: LAND.pantTop, brief: 1.15 } : { waist: LAND.pantTop, end: .47 } };
+    const short = Math.min(.47, ...items.filter(x => x.cut.legs?.end != null).map(x => x.cut.legs.end - .07)); // never longer than what is worn over them
+    const shorts = { ...under, legs: brief ? { waist: LAND.pantTop, brief: 1.15 } : { waist: LAND.pantTop, end: short } };
     const plain = { color: '#aaa4a8' }, band = { ...under, top: { neck: { type: 'strapless', top: LAND.chestTop }, hem: LAND.chestBottom, sleeve: null, hole: -.1 } };
     const set = opts.bare !== 'underwear' ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: plain, under: 1 }, ...(av.gender < .75 || av.figure?.breasts > .2 ? [{ cut: band, d: plain, under: 1 }] : [])];
     const layers = opts.bare ? [...set, ...items] : [{ cut: shorts, d: { color: brief?.d.color || under.color }, under: 1 }, { cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }, ...items];
