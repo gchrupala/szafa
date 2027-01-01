@@ -119,7 +119,7 @@ ref = base + .5 * (M['F'] + M['M'])      # the in-between body garments are meas
 RJ = J @ ref
 jt = {b: RJ[i] for i, b in enumerate(bones)}
 
-# ---------- which skin is kept. Everything the built-in underwear covers is removed.
+# ---------- which skin is always drawn. What the built-in underwear covers goes in 'gap', drawn only for the bare body.
 gi = {n: i for i, n in enumerate(names)}
 body = F[G == gi['body']]; bodyT = FT[G == gi['body']]
 arm = W[:, [i for i, b in enumerate(bones) if b.split('_')[0] in ('upperarm', 'lowerarm', 'hand', 'index', 'middle', 'ring', 'pinky', 'thumb')]].sum(1)
@@ -132,6 +132,7 @@ y = ref[:, 1]; m = .1
 torso = arm < .25
 hid = torso & (((y < LAND['chestTop'] - m) & (y > LAND['chestBottom'] + m)) | ((y < LAND['pantTop'] - m) & ((y - (LAND['crotch'] - .12) - (np.abs(ref[:, 0]) - .28) * 1.15) * .7 > .12)))
 keep = ~hid[body].all(1)
+gap, gapT = body[~keep], bodyT[~keep]
 body, bodyT = body[keep], bodyT[keep]
 
 # ---------- packing
@@ -157,6 +158,7 @@ def mesh(name, fv, ft, tx):
 put('base', base, 'q16'); put('ref', ref, 'q16')
 put('skinI', top, 'u8'); put('skinW', tw, 'q16')
 mesh('body', body, bodyT, T)
+mesh('gap', gap, gapT, T)
 put('tights', F[G == gi['helper-tights']], 'u16')
 morphs = []
 for k, d in M.items():
@@ -213,7 +215,7 @@ for s in ('shoes01', 'shoes02', 'shoes03'):
     prox[s] = proxy(s, 'clothes/' + s, s)
     tex(f'clothes/{s}/{s}_diffuse.png', s, 512)
 
-# ---------- skin: detail relative to the average tone; texels of removed skin are blanked
+# ---------- skin: detail relative to the average tone; texels of the gap are left plain
 def skin(src, dst, S=2048):
     if os.path.exists(f'{OUT}/tex/{dst}.webp'): return
     im = Image.open(f'{D}skins/textures/{src}.png').convert('RGB').resize((S, S), Image.LANCZOS)

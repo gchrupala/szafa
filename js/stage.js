@@ -94,12 +94,14 @@ const canvasTex = (d, cut, win, back, S) => { const c = document.createElement('
 export const HAIR_COLORS = { Black: '#17120f', 'Dark brown': '#35221a', Brown: '#5a3826', Chestnut: '#7a4426', Auburn: '#8a3a1e', Ginger: '#c0622a', 'Dark blonde': '#a8824f', Blonde: '#d9b676', Platinum: '#ece0c4', Grey: '#9a9a9c', White: '#f1eff0', Pink: '#ee83ac', Red: '#c61f2e', Purple: '#7c49b8', Blue: '#2f63c9', Teal: '#1e9c9b', Green: '#3f9a51' };
 const disposeOf = o => o.traverse(c => { c.geometry?.dispose(); const m = c.material; if (m) { for (const u of m.userData.own || []) u.dispose(); m.dispose(); } });
 
+const join = (A, a, b, k = 0) => { const o = new A(a.length + b.length); o.set(a); for (let i = 0; i < b.length; i++) o[a.length + i] = b[i] + k; return o; };
+let skinAll; const wholeSkin = () => skinAll ||= { v: join(Uint16Array, arr('body.v'), arr('gap.v')), uv: join(Float32Array, arr('body.uv'), arr('gap.uv')), f: join(Uint32Array, arr('body.f'), arr('gap.f'), arr('body.v').length) };
 export class Doll {
   constructor({ texSize = 1024, mannequin = false } = {}) { this.group = new THREE.Group(); this.S = texSize; this.mannequin = mannequin; this.meshes = []; }
   clear() { disposeOf(this.group); this.group.clear(); }
   add(geo, mat, name, shadow = true) { const m = new THREE.Mesh(geo, mat); m.name = name; m.castShadow = shadow; m.receiveShadow = true; this.group.add(m); return m; }
 
-  /** outfit: list of designs. opts: {pose, tuck} */
+  /** outfit: list of designs. opts: {pose, tuck, bare: no underwear either} */
   build(av, outfit, opts = {}) {
     this.clear(); this.parts = {};
     const items = outfit.map(d => ({ d, cut: resolve(d) })).filter(x => x.cut).sort((a, b) => this.layer(a, opts, outfit) - this.layer(b, opts, outfit));
@@ -110,7 +112,7 @@ export class Doll {
     const tank = { ...under, top: { neck: bare ? { type: 'strapless', top: LAND.chestTop } : { type: 'scoop', w: .95, deep: 1.25, back: .7 }, hem: bare ? LAND.chestBottom : 1.05, sleeve: null, hole: -.1 } };
     const brief = items.find(x => x.cut.legs?.brief), barePart = items.find(x => x.cut.top && bare && x.cut.slot !== 'outer');
     const shorts = { ...under, legs: brief ? { waist: LAND.pantTop, brief: 1.15 } : { waist: LAND.pantTop, end: .47 } };
-    const layers = [{ cut: shorts, d: { color: brief?.d.color || under.color }, under: 1 }, { cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }, ...items];
+    const layers = opts.bare ? [...items] : [{ cut: shorts, d: { color: brief?.d.color || under.color }, under: 1 }, { cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }, ...items];
     for (const l of layers) if (hasShell(l.cut)) l.cd = cutAll(l.cut);
     const solid = l => l.cd && !FABRICS[l.d.fabric || l.cut.fabric || 'cotton']?.alpha && !l.cut.net;
     layers.forEach((l, i) => { // trim away cloth that is fully hidden under another layer
@@ -127,7 +129,7 @@ export class Doll {
     }
     this.out = out;
     for (const [l, ms] of out) this.dress(l, ms);
-    if (!this.mannequin) this.skin(av, body, layers.filter(solid)); else this.dummy(body, layers.filter(solid));
+    if (!this.mannequin) this.skin(av, body, layers.filter(solid), opts.bare); else this.dummy(body, layers.filter(solid));
     const head = items.find(x => x.cut.hat);
     if (!this.mannequin || opts.head) this.head(av, body, head?.cut.hat);
     return this;
@@ -164,19 +166,19 @@ export class Doll {
   repaint(design) { const l = this.parts[design.id || 'x']; if (!l?.tex) return false; l.d = design; l.tex.forEach((t, i) => { paintSide(t.image, design, resolve(design), l.win, !!i); t.needsUpdate = true; }); return true; }
 
   hidden(layers) { const h = new Uint8Array(bodyAt.n); for (const l of layers) { const d = cutBody(l.cut), m = l.cut.sleeveW || l.cut.legW ? .45 : .14; for (let i = 0; i < h.length; i++) if (d[i] > (l.under ? .07 : m)) h[i] = 1; } return h; }
-  bodyGeo(body, layers) {
-    const v = arr('body.v'), uv = arr('body.uv'), f = arr('body.f'), h = this.hidden(layers), ix = []; const P = new Float32Array(v.length * 3), N = new Float32Array(v.length * 3);
-    if (!this.bt) { this.bt = new Uint32Array(f.length); for (let i = 0; i < f.length; i++) this.bt[i] = v[f[i]]; }
-    const n = normalsOf(body.Q, this.bt);
+  /** whole adds the skin that underwear normally covers. */
+  bodyGeo(body, layers, whole) {
+    const { v, uv, f } = whole ? wholeSkin() : { v: arr('body.v'), uv: arr('body.uv'), f: arr('body.f') }, h = this.hidden(layers), ix = []; const P = new Float32Array(v.length * 3), N = new Float32Array(v.length * 3);
+    const key = whole ? 'btWhole' : 'bt', bt = this[key] ||= Uint32Array.from(f, i => v[i]), n = normalsOf(body.Q, bt);
     for (let i = 0; i < v.length; i++) for (let c = 0; c < 3; c++) { P[i * 3 + c] = body.Q[v[i] * 3 + c]; N[i * 3 + c] = n[v[i] * 3 + c]; }
     for (let i = 0; i < f.length; i += 3) if (!(h[v[f[i]]] && h[v[f[i + 1]]] && h[v[f[i + 2]]])) ix.push(f[i], f[i + 1], f[i + 2]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(ix); return g;
   }
   dummy(body, layers) { this.add(this.bodyGeo(body, layers), new THREE.MeshStandardMaterial({ color: '#d9d2ca', roughness: .9 }), 'body'); }
-  skin(av, body, layers) {
+  skin(av, body, layers, whole) {
     const c = new THREE.Color(av.skin), k = 1 / .402; c.multiplyScalar(k);
     const m = new THREE.MeshPhysicalMaterial({ map: tex(av.gender < .5 ? 'skinF' : 'skinM'), roughness: .56, sheen: .12, sheenRoughness: .5, sheenColor: new THREE.Color(av.skin).lerp(new THREE.Color('#ff9a7a'), .4) }); m.color = c;
-    this.add(this.bodyGeo(body, layers), m, 'body');
+    this.add(this.bodyGeo(body, layers, whole), m, 'body');
   }
   proxy(name, body) {
     const P = fitProxy(name, body), v = arr(name + '.v'), uv = arr(name + '.uv'), f = arr(name + '.f'), g = new THREE.BufferGeometry(), p = new Float32Array(v.length * 3);

@@ -109,12 +109,13 @@ function tick() {
 }
 let pendingBuild = false;
 const HIDES = new Set(['head', 'face', 'mask', 'ears', 'back']); // nothing may cover the face while it is being edited
-const outfit = () => showing || (frame === 'face' ? state.worn.filter(d => !HIDES.has(CUTS[d.cut].slot)) : state.worn);
+const undressed = () => app.dataset.mode === 'avatar' && avTab === 'Body'; // body shape is judged without clothes
+const outfit = () => showing || (undressed() ? [] : frame === 'face' ? state.worn.filter(d => !HIDES.has(CUTS[d.cut].slot)) : state.worn);
 /** Show other clothes than the worn ones (the studio does this); null goes back. */
 function show(list) { showing = list; pendingBuild = true; }
 const refresh = () => { pendingBuild = true; save(); };
 function rebuild() {
-  doll.build(state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck });
+  doll.build(state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck, bare: undressed() });
   const b = new THREE.Box3(), c = new THREE.Box3(); doll.group.rotation.y = 0; doll.group.updateMatrixWorld(true); doll.group.traverse(m => { if (m.isMesh) { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox); if (m.name === 'cloth' || m.name === 'extra') c.union(m.geometry.boundingBox); } }); doll.wear = c.isEmpty() ? null : [c.min.y, c.max.y]; doll.top = b.max.y; dirty = true; $('#loading')?.remove();
 }
 { // drag turns, wheel and pinch zoom
