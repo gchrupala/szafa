@@ -2,7 +2,7 @@
 
 A dress-up and fashion-design app. Pins, a hedgehog tailor, shows you round; then you edit an avatar, dress it from the wardrobe, or design clothes at the sewing table.
 
-- **Avatar**: realistic 3D body with adjustable gender, height, build, figure (shoulders, breasts, waist, hips and buttocks separately), skin, hair (33 styles), facial hair (13 styles), face shape and features.
+- **Avatar**: realistic 3D body with adjustable gender, height, build, figure (shoulders, breasts, waist, hips and buttocks separately), skin, hair (33 styles), facial hair (13 styles), face shape and features. Keep as many as you like, each with their own outfit.
 - **Wardrobe**: about 720 pieces in 270 cuts, plus ready outfits and costumes. Worn pieces can be recoloured.
 - **Sewing table**: choose a garment and type, then colour, pattern, draw, add stickers or words, front and back. Finishing smooths the lines and turns the art into embroidery and patches; the original can be kept instead.
 
@@ -12,7 +12,7 @@ There is no build step, but it needs a web server (opening the file directly wil
 
     python3 -m http.server
 
-Then open <http://localhost:8000>. The avatar, outfit and designs are stored in that browser, unless you turn on sync.
+Then open <http://localhost:8000>. The avatars, outfits and designs are stored in that browser, unless you turn on sync.
 
 ## Install it in Chrome
 
@@ -22,7 +22,7 @@ Open the app from `http://localhost:8000` or any `https` address, then choose **
 
 ## Sync
 
-The round arrows in the corner of the room connect the app to `<name>/szafa.json` in a private GitHub repository, laid out like the data of Przepisy, Doczytania and Myo. It needs a fine-grained token with *Contents: Read and write* for that repository; the token stays on the device. Designs from all devices are joined, and the later change to a design, the avatar or the outfit wins. Run the tests with `node --test`.
+The round arrows in the corner of the room connect the app to `<name>/szafa.json` in a private GitHub repository, laid out like the data of Przepisy, Doczytania and Myo. It needs a fine-grained token with *Contents: Read and write* for that repository; the token stays on the device. Designs from all devices are joined, and the later change to a design or an avatar (with its outfit) wins. Run the tests with `node --test`.
 
 ## Code
 
