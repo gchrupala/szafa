@@ -169,10 +169,10 @@ export class Doll {
   /** Repaints one design without re-sewing it (used live in the editor). */
   repaint(design) { const l = this.parts[design.id || 'x']; if (!l?.tex) return false; l.d = design; l.tex.forEach((t, i) => { paintSide(t.image, design, resolve(design), l.win, !!i); t.needsUpdate = true; }); return true; }
 
-  hidden(layers) { const h = new Uint8Array(bodyAt.n); for (const l of layers) { const d = cutBody(l.cut), m = l.cut.sleeveW || l.cut.legW ? .45 : .14; for (let i = 0; i < h.length; i++) if (d[i] > (l.under ? .07 : m)) h[i] = 1; } return h; }
+  hidden(layers, edge = .07) { const h = new Uint8Array(bodyAt.n); for (const l of layers) { const d = cutBody(l.cut), m = l.cut.sleeveW || l.cut.legW ? .45 : .14; for (let i = 0; i < h.length; i++) if (d[i] > (l.under ? edge : m)) h[i] = 1; } return h; }
   /** whole adds the skin that underwear normally covers. */
   bodyGeo(body, layers, whole) {
-    const { v, uv, f } = whole ? wholeSkin() : { v: arr('body.v'), uv: arr('body.uv'), f: arr('body.f') }, h = this.hidden(layers), ix = []; const P = new Float32Array(v.length * 3), N = new Float32Array(v.length * 3);
+    const { v, uv, f } = whole ? wholeSkin() : { v: arr('body.v'), uv: arr('body.uv'), f: arr('body.f') }, h = this.hidden(layers, whole ? .35 : .07), ix = []; const P = new Float32Array(v.length * 3), N = new Float32Array(v.length * 3);
     const key = whole ? 'btWhole' : 'bt', bt = this[key] ||= Uint32Array.from(f, i => v[i]), n = normalsOf(body.Q, bt);
     for (let i = 0; i < v.length; i++) for (let c = 0; c < 3; c++) { P[i * 3 + c] = body.Q[v[i] * 3 + c]; N[i * 3 + c] = n[v[i] * 3 + c]; }
     for (let i = 0; i < f.length; i += 3) if (!(h[v[f[i]]] && h[v[f[i + 1]]] && h[v[f[i + 2]]])) ix.push(f[i], f[i + 1], f[i + 2]);

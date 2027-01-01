@@ -9,6 +9,7 @@ import base64, json, os, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+from even_skin import even_skin
 
 D = sys.argv[1].rstrip('/') + '/'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
@@ -124,6 +125,7 @@ limb = W[:, [i for i, b in enumerate(bones) if b.split('_')[0] in ('upperarm', '
 side = np.zeros((NV, 3)); side[:, 0] = mid[:, 0] * np.exp(-((mid[:, 1] - 2.3) / .65) ** 2) * (1 - limb)
 M['waist-'] = delta(('measure/measure-waist-circ-decr', 1)) - .15 * side
 M['waist+'] = delta(('measure/measure-waist-circ-incr', 1)) + .14 * side
+M['bulge'] = delta(('pelvis/bulge-incr', 1))   # a smooth, plain contour for male bodies
 # a friendlier resting face than MakeHuman's neutral one
 expr = 'expression/units/caucasian/'
 M['calm'] = delta((expr + 'mouth-corner-puller', .42), (expr + 'eyebrows-left-inner-up', .5), (expr + 'eyebrows-right-inner-up', .5))
@@ -257,6 +259,11 @@ def skin(src, dst, S=2048):
     m3 = k[..., None].astype(float); low = blur(a * m3) / np.maximum(blur(m3), 1e-3)
     a = a / (np.maximum(low, 1) / mean) ** .85
     r = np.clip(a / mean * 170, 0, 255); r[~k] = 170
+    def area(quads):
+        g = Image.new('L', (S, S)); d = ImageDraw.Draw(g)
+        for q in quads: d.polygon([(T[i, 0] * S, (1 - T[i, 1]) * S) for i in q], fill=255)
+        return np.asarray(g) > 0
+    r = even_skin(r, area(bodyT), area(gapT))
     Image.fromarray(r.astype('uint8')).save(f'{OUT}/tex/{dst}.webp', quality=84, method=6)
 skin('young_lightskinned_female_diffuse', 'skinF')
 skin('young_lightskinned_male_diffuse', 'skinM')
