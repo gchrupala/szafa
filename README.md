@@ -12,7 +12,7 @@ There is no build step, but it needs a web server (opening the file directly wil
 
     python3 -m http.server
 
-Then open <http://localhost:8000>. The avatar, outfit and designs are stored in that browser only.
+Then open <http://localhost:8000>. The avatar, outfit and designs are stored in that browser, unless you turn on sync.
 
 ## Install it in Chrome
 
@@ -20,11 +20,16 @@ Open the app from `http://localhost:8000` or any `https` address, then choose **
 
 `sw.js` does the offline part. After adding or removing files, run `node tools/build_pwa.mjs` to refresh `precache.json` and the icons.
 
+## Sync
+
+The round arrows in the corner of the room connect the app to `<name>/szafa.json` in a private GitHub repository, laid out like the data of Przepisy, Doczytania and Myo. It needs a fine-grained token with *Contents: Read and write* for that repository; the token stays on the device. Designs from all devices are joined, and the later change to a design, the avatar or the outfit wins. Run the tests with `node --test`.
+
 ## Code
 
 | File | What it does |
 | --- | --- |
 | `js/app.js` | The room, tour, wardrobe and avatar screens, saving |
+| `js/sync.js` | The shared file: merging, GitHub |
 | `js/editor.js` | The sewing table and the finishing step |
 | `js/body.js` | Shapes and poses the body |
 | `js/garments.js`, `js/extras.js` | Sew cloth and accessories around the body |

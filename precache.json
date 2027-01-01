@@ -79,6 +79,7 @@
  "js/garments.js",
  "js/stage.js",
  "js/stickers.js",
+ "js/sync.js",
  "js/textures.js",
  "js/thumbs.js",
  "manifest.webmanifest",

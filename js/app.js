@@ -6,6 +6,7 @@ import { ITEMS, ITEM, SETS, CATS, PALETTE } from './catalog.js';
 import { sprite, thumbURL, COLS, TW, TH } from './thumbs.js';
 import { hedgehog, wardrobe, mirror, table, icon } from './art.js';
 import { Studio } from './editor.js';
+import { emptyDoc, gitHubRemote, parsePerson, parseRepo, syncOnce, syncPath, SyncError } from './sync.js';
 
 // ---------------------------------------------------------------- small DOM helpers
 export const $ = s => document.querySelector(s);
@@ -33,7 +34,21 @@ const START = () => ({ av: { gender: 0, height: 168, build: 0, muscle: .2, shape
 let state = START();
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.av && Array.isArray(s.worn)) return s; } catch { } return null; };
 let saveFails = false;
-function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); saveFails = false; } catch { if (!saveFails) toast('This browser is not letting me save. Your clothes will be gone when you close the page.'); saveFails = true; } }
+function save() { stamp(); store(); }
+function store() { try { localStorage.setItem(KEY, JSON.stringify(state)); saveFails = false; } catch { if (!saveFails) toast('This browser is not letting me save. Your clothes will be gone when you close the page.'); saveFails = true; } }
+
+// When something last changed: avAt and lookAt for the avatar and the outfit, ats for designs, gone for thrown-away ones.
+// Sync keeps the later change. 0 means never touched, so a new device does not overwrite anything.
+let seenAv = '', seenLook = '';
+const bare = d => { const { draft, ...rest } = d; return rest; }, lookOf = () => ({ worn: state.worn.map(bare), pose: state.pose, tuck: state.tuck });
+const after = t => Math.max(Date.now(), (t || 0) + 1);
+function remember() { seenAv = JSON.stringify(state.av); seenLook = JSON.stringify(lookOf()); }
+function stamp() {
+  const av = JSON.stringify(state.av), look = JSON.stringify(lookOf()); let changed = false;
+  if (av !== seenAv) { seenAv = av; state.avAt = after(state.avAt); changed = true; }
+  if (look !== seenLook) { seenLook = look; state.lookAt = after(state.lookAt); changed = true; }
+  if (changed) scheduleSync();
+}
 
 let toastT;
 export function toast(text, action, fn) {
@@ -110,7 +125,7 @@ const app = $('#app'), panel = $('#panel');
 function go(mode) {
   app.dataset.mode = mode; panel.hidden = mode === 'home' || mode === 'studio'; $('#studio').hidden = mode !== 'studio'; zoom = 1; frame = null; if (mode !== 'studio') showing = null; pendingBuild = true; size();
   if (mode === 'home') { drawDock(); yawTo = -.3; }
-  if (mode === 'wardrobe') drawWardrobe(); if (mode === 'avatar') drawAvatar();
+  if (mode === 'wardrobe') drawWardrobe(); if (mode === 'avatar') drawAvatar(); if (mode === 'sync') drawSync();
   if (mode !== 'home' && mode !== 'studio') panel.querySelector('h1').focus({ preventScroll: true });
 }
 const head = (title, ...more) => h('header', { class: 'bar' }, h('button', { class: 'round', 'aria-label': 'Back to the room', onclick: () => go('home'), html: icon.back }), h('h1', { tabindex: -1 }, title), ...more);
@@ -147,7 +162,7 @@ function drawWorn() {
 function drawShelf(top) {
   const box = $('#shelf'); if (!box) return; const on = id => state.worn.some(w => w.id === id), again = () => { drawWorn(); for (const b of box.querySelectorAll('.item[data-id]')) b.setAttribute('aria-pressed', on(b.dataset.id)); };
   const one = d => card(d.id, d.name, sprite(d.id), on(d.id), () => { wear(d); again(); }), set = s => card(s.id, s.name, sprite(s.id), false, () => { wearSet(s); again(); });
-  const own = d => card(d.id, d.name, mineSprite(d), on(d.id), () => { wear(d); again(); }, h('div', { class: 'own' }, h('button', { 'aria-label': 'Change ' + d.name, title: 'Change', onclick: () => studio.open(d), html: icon.edit }), h('button', { 'aria-label': 'Throw away ' + d.name, title: 'Throw away', onclick: () => ask(`Throw away “${d.name}”?`, 'Throw away', () => { state.mine = state.mine.filter(m => m.id !== d.id); state.worn = state.worn.filter(m => m.id !== d.id); refresh(); drawWorn(); drawShelf(); }), html: icon.trash })));
+  const own = d => card(d.id, d.name, mineSprite(d), on(d.id), () => { wear(d); again(); }, h('div', { class: 'own' }, h('button', { 'aria-label': 'Change ' + d.name, title: 'Change', onclick: () => studio.open(d), html: icon.edit }), h('button', { 'aria-label': 'Throw away ' + d.name, title: 'Throw away', onclick: () => ask(`Throw away “${d.name}”?`, 'Throw away', () => { state.mine = state.mine.filter(m => m.id !== d.id); state.gone[d.id] = after(state.ats[d.id]); delete state.ats[d.id]; scheduleSync(); state.worn = state.worn.filter(m => m.id !== d.id); refresh(); drawWorn(); drawShelf(); }), html: icon.trash })));
   let out = [], more = false;
   if (query) { const q = query.toLowerCase().split(/\s+/), ok = (...t) => { const s = t.join(' ').toLowerCase(); return q.every(w => s.includes(w)); }; const a = [...state.mine.filter(d => ok(d.name, 'my designs')).map(own), ...SETS.filter(s => ok(s.name, s.tags)).map(set), ...ITEMS.filter(i => ok(i.name, i.cat, i.cut)).map(one)]; more = a.length > limit; out = a.slice(0, limit); if (!a.length) out = [h('p', { class: 'hint wide' }, `Nothing called “${query}”. You could make it at the sewing table.`)]; }
   else if (state.cat === 'mine') out = [h('div', { class: 'card-wrap' }, h('button', { class: 'item new', onclick: () => studio.open() }, h('i', { html: icon.plus }), h('span', {}, 'Design something'))), ...state.mine.map(own)];
@@ -186,6 +201,63 @@ function drawAvatar() {
   panel.replaceChildren(head('Your avatar', h('button', { class: 'btn small', onclick: () => { const r = (l, v) => l[Math.random() * l.length | 0], old = structuredClone(a); Object.assign(a, { gender: r([0, 0, 1, 1, .5]), height: 155 + Math.random() * 32 | 0, build: Math.random() * 1.1 - .5, muscle: Math.random() * .7, shape: r(FACE_SHAPES), skin: r(Object.values(SKINS).slice(0, 11)), hair: r(HAIRS)[0], hairColor: r(Object.values(HAIR_COLORS)), browColor: null, eyes: r(Object.values(EYES))[0], brows: 'eyebrow' + String(1 + Math.random() * 12 | 0).padStart(3, '0'), face: Object.fromEntries(Object.values(FEATURES).flat().filter(f => f[0] !== 'earPoint').map(f => [f[0], +(Math.random() * 1.1 - .55).toFixed(2)])) }); refresh(); drawAvatar(); toast('Here is someone new.', 'Undo', () => { state.av = old; refresh(); drawAvatar(); }); } }, 'Random')), bar, body); fill();
 }
 
+// ---------------------------------------------------------------- sync with GitHub
+// The connection (repository, person, token) stays on this device under its own key, and never goes into the shared file.
+const SYNC_KEY = 'szafa.sync', SYNC_REPO = 'gchrupala/app-data', SYNC_DELAY = 8000;
+const readKey = k => { try { const c = JSON.parse(localStorage.getItem(k)); return c?.repo && c?.token ? c : null; } catch { return null; } };
+let link = readKey(SYNC_KEY), syncing = false, syncAgain = false, syncT = 0;
+const keepLink = () => { try { link ? localStorage.setItem(SYNC_KEY, JSON.stringify(link)) : localStorage.removeItem(SYNC_KEY); } catch { /* then it lasts until the page closes */ } };
+const remoteFor = c => gitHubRemote({ repo: c.repo, token: c.token, path: syncPath(c.person) });
+function scheduleSync(ms = SYNC_DELAY) { if (!link) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
+function localDoc() {
+  const d = { ...emptyDoc(), designs: state.mine.map(m => ({ id: m.id, at: state.ats[m.id] || 1, design: m })), gone: { ...state.gone } };
+  if (state.avAt) d.avatar = { at: state.avAt, value: state.av }; if (state.lookAt) d.look = { at: state.lookAt, value: lookOf() }; return structuredClone(d);
+}
+function applyDoc(d) { // clothes from a newer version that this one cannot sew stay in the file, unseen
+  const mine = d.designs.filter(x => CUTS[x.design.cut]), mode = app.dataset.mode, ids = l => JSON.stringify(l.map(m => [m.id, state.ats[m.id]])), was = ids(state.mine), av = d.avatar && d.avatar.at !== state.avAt, look = d.look && d.look.at !== state.lookAt;
+  state.ats = Object.fromEntries(mine.map(x => [x.id, x.at])); state.mine = mine.map(x => x.design); state.gone = d.gone; const shelf = was !== ids(state.mine);
+  if (av) { state.av = { ...START().av, ...d.avatar.value }; state.avAt = d.avatar.at; }
+  if (look) { const v = d.look.value; state.worn = v.worn.filter(w => w && CUTS[w.cut]); state.pose = POSES[v.pose] ? v.pose : 'relaxed'; state.tuck = v.tuck ?? null; state.lookAt = d.look.at; }
+  remember(); store(); if (av || look) pendingBuild = true;
+  if (mode === 'home' && look) drawDock(); if (mode === 'avatar' && av) drawAvatar(); if (mode === 'wardrobe' && (look || shelf)) { drawWorn(); drawShelf(); }
+}
+async function syncNow() {
+  const c = link; if (!c) return; if (syncing) { syncAgain = true; return; }
+  clearTimeout(syncT); syncT = 0; syncing = true; markSync(); let got;
+  try { await syncOnce({ remote: remoteFor(c), getLocal: localDoc, apply: d => { if (link?.token !== c.token || link.person !== c.person || link.repo !== c.repo) throw new SyncError('stopped'); applyDoc(d); } }); got = { last: Date.now(), error: null, offline: false }; }
+  catch (e) { if (!e?.kind) console.error(e); got = e?.kind === 'network' ? { offline: true } : { error: e?.kind ?? 'bad' }; } // offline is not an error: it tries again later
+  syncing = false; if (link === c) { link = { ...c, ...got }; keepLink(); } markSync(); if (syncAgain) { syncAgain = false; scheduleSync(1000); }
+}
+const SYNC_SAYS = {
+  repo: 'Write the repository as owner/name, for example jan/app-data.', person: 'Write a name. It decides the folder in the repository.', token: 'Paste a token.',
+  auth: 'GitHub did not accept the token. It may have expired: make a new one and connect again.', forbidden: 'The token may not write to this repository. It needs Contents: Read and write. GitHub also answers this way when it gets too many requests.',
+  notFound: 'There is no such repository, or the token has no access to it.', public: 'That repository is public. Use a private one.', conflict: 'The file kept changing while I was saving. Try again.',
+  network: 'I can’t reach GitHub from here. Check your connection.', newer: 'The file was written by a newer Szafa. Reload this page to update.', bad: 'Sync did not work. The file in the repository may be damaged.',
+};
+function markSync() { const b = $('#sync'); b.dataset.on = !link ? 'off' : link.error ? 'bad' : syncing ? 'busy' : 'ok'; b.setAttribute('aria-label', !link ? 'Sync between devices' : link.error ? 'Sync needs attention' : 'Sync is on'); b.title = b.getAttribute('aria-label'); if (link && app.dataset.mode === 'sync') drawSync(); }
+function drawSync() {
+  const a = (href, t) => h('a', { href, target: '_blank', rel: 'noopener' }, t), say = k => h('p', { class: 'oops', role: 'alert' }, k ? SYNC_SAYS[k] || SYNC_SAYS.bad : ''); let body;
+  if (link) {
+    const now = syncing ? 'Syncing…' : link.error ? '' : link.offline ? 'Offline. I’ll try again when you’re connected.' : link.last ? `Last synced ${new Date(link.last).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '';
+    body = [h('p', {}, 'Connected to ', h('b', {}, `${link.repo}/${syncPath(link.person)}`), '. Changes are sent a few seconds after you make them.'), now && h('p', { role: 'status' }, now), link.error && say(link.error),
+      h('div', { class: 'row' }, h('button', { class: 'btn main', id: 'sync-now', disabled: syncing, onclick: syncNow }, 'Sync now'), h('button', { class: 'btn', id: 'sync-off', onclick: () => ask('Disconnect this device? Your clothes stay here and in the repository.', 'Disconnect', () => { link = null; keepLink(); clearTimeout(syncT); markSync(); drawSync(); }) }, 'Disconnect'))];
+  } else {
+    // The other apps on this address keep the same kind of connection: offer it.
+    const key = ['przepisy:sync', 'doczytania:sync', 'myo:sync', 'max-backup'].find(readKey), from = key && readKey(key), inp = (id, label, more) => { const i = h('input', { id, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...more }); return h('label', { class: 'named' }, h('span', {}, label), i); };
+    const err = h('div', {}), btn = h('button', { class: 'btn main', type: 'submit' }, 'Connect');
+    const form = h('form', { class: 'stack', id: 'sync-form', novalidate: true, onsubmit: async e => {
+      e.preventDefault(); const c = { repo: parseRepo($('#sync-repo').value), person: parsePerson($('#sync-person').value), token: $('#sync-token').value.trim() }, miss = ['repo', 'person', 'token'].find(k => !c[k]); if (miss) return err.replaceChildren(say(miss));
+      btn.disabled = true; btn.textContent = 'Connecting…'; err.replaceChildren();
+      try { await remoteFor(c).checkRepo(); if (!form.isConnected) return; link = c; keepLink(); drawSync(); await syncNow(); } catch (x) { btn.disabled = false; btn.textContent = 'Connect'; err.replaceChildren(say(x?.kind ?? 'bad')); }
+    } }, from && h('p', { class: 'hint' }, 'Filled in from another of your apps on this device. Check the name.'), inp('sync-repo', 'Repository', { value: from?.repo || SYNC_REPO }), inp('sync-person', 'Name', { value: from?.person || '', placeholder: 'e.g. Ola' }), inp('sync-token', 'Token', { type: 'password', value: from?.token || '', placeholder: 'github_pat_…' }), err, btn);
+    body = [h('p', {}, 'Keep your designs, avatar and outfit in a private GitHub repository, and every device connected with the same name will have them.'),
+      h('ol', {}, h('li', {}, 'Use your private repository, or ', a('https://github.com/new?name=app-data&visibility=private', 'make one'), '.'), h('li', {}, a('https://github.com/settings/personal-access-tokens/new?name=Szafa&description=Szafa+sync&expires_in=366&contents=write', 'Make a token'), ' for only that repository, with Contents: Read and write. One from your other apps works too.'), h('li', {}, 'Fill this in. Each person needs their own name, because everything on this device joins that person’s wardrobe.')), form];
+  }
+  panel.replaceChildren(head('Sync'), h('div', { class: 'form sync' }, body));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden || syncT) syncNow(); }); // fetch on return, send before leaving
+window.addEventListener('online', () => syncNow());
+
 // ---------------------------------------------------------------- Pins explains
 const TOUR = [
   { h: 'Hello, I’m Pins!', p: 'I’m a hedgehog and a tailor. I never lose my pins. This is Szafa: you dress someone up, and you make the clothes yourself.', next: 'Show me around' },
@@ -205,15 +277,17 @@ function endTour() { $('#tour').hidden = true; delete app.dataset.tour; for (con
 // ---------------------------------------------------------------- start
 const studio = new Studio($('#studio'), {
   show, repaint: d => { const ok = doll.repaint(d); dirty = true; return ok; }, part: d => doll.parts?.[d.id], build: () => { pendingBuild = false; rebuild(); }, turn: a => yawTo = a, enter: () => go('studio'), leave: to => { go(to || 'home'); }, thumbURL,
-  save(d, put) { const i = state.mine.findIndex(m => m.id === d.id); if (i < 0) state.mine.unshift(d); else state.mine[i] = d; if (put) state.worn = putOn(state.worn.filter(w => w.id !== d.id), d); else state.worn = state.worn.map(w => w.id === d.id ? structuredClone(d) : w); state.cat = 'mine'; query = ''; save(); },
+  save(d, put) { state.mine = [d, ...state.mine.filter(m => m.id !== d.id)]; state.ats[d.id] = after(Math.max(state.ats[d.id] || 0, state.gone[d.id] || 0)); delete state.gone[d.id]; scheduleSync(); if (put) state.worn = putOn(state.worn.filter(w => w.id !== d.id), d); else state.worn = state.worn.map(w => w.id === d.id ? structuredClone(d) : w); state.cat = 'mine'; query = ''; save(); },
   count: () => state.mine.length,
 });
 function start(kept) {
-  state = { ...START(), ...(kept?.av ? kept : load() || {}) }; state.worn = state.worn.filter(d => CUTS[d.cut]);
+  const old = kept?.av ? kept : load(); state = { ...START(), ...(old || {}) }; state.worn = state.worn.filter(d => CUTS[d.cut]);
+  state.gone ||= {}; if (!state.ats) { state.ats = {}; state.mine.forEach((d, i) => state.ats[d.id] = state.mine.length - i); state.avAt = state.lookAt = old ? 1 : 0; } // saved before sync existed
+  remember();
   for (const [id, art] of [['go-wardrobe', wardrobe], ['go-avatar', mirror], ['go-editor', table]]) $(`#${id} .art`).innerHTML = art();
-  $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => go('avatar'); $('#go-editor').onclick = () => studio.open();
+  $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => go('avatar'); $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
   try { initStage(); } catch (e) { console.error(e); $('#loading').textContent = 'Szafa needs 3D graphics (WebGL), and this browser has it turned off.'; return; }
-  go('home'); if (!kept?.av) tour(); // Pins is always the first thing you see
+  go('home'); syncNow(); if (!kept?.av) tour(); // Pins is always the first thing you see
   document.fonts?.load('20px "Permanent Marker"').then(() => 0);
   Promise.all(['900 20px "Archivo Black"', '700 20px Fredoka', '700 20px Pacifico', '400 20px "Permanent Marker"'].map(f => document.fonts.load(f, 'aZż'))).then(() => pendingBuild = true, () => 0);
 }
