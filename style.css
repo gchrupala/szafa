@@ -23,6 +23,8 @@ h1, h2, p { margin: 0; }
 #stage:active { cursor: grabbing; }
 #loading { position: absolute; inset: 45% 0 auto; text-align: center; font-weight: 700; pointer-events: none; }
 
+#trouble { position: absolute; z-index: 7; left: 50%; top: 50%; translate: -50% -50%; width: min(400px, calc(100% - 32px)); background: #fff; border-radius: 24px; padding: 24px; display: grid; gap: 16px; justify-items: start; font-weight: 600; font-size: 18px; } #trouble small { font-weight: 400; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+
 /* the room */
 #places { display: none; }
 #app[data-mode=home] #places { display: block; }

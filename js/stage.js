@@ -222,18 +222,18 @@ Doll.prototype.curls = function (body, color, len, plane) {
   }
 };
 // ---------------------------------------------------------------- light
-export function lightRoom(renderer, scene) {
+export function lightRoom(renderer, scene, lite = false) {
   const room = new THREE.Scene(), box = (c, i, p, s) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...s), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(...p); room.add(m); };
   const shell = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 20), new THREE.MeshBasicMaterial({ color: '#8d8a92', side: THREE.BackSide })); room.add(shell);
   box('#fff4e2', 9, [0, 9.4, 2], [9, .3, 6]); box('#ffffff', 7, [-9.4, 2, 5], [.3, 8, 5]); box('#e6ecff', 4.5, [9.4, 2, 3], [.3, 9, 4]); box('#ffffff', 3, [0, 3, -9.4], [5, 8, .3]); box('#6c6470', .7, [0, -9.6, 0], [18, .3, 18]);
-  const p = new THREE.PMREMGenerator(renderer); scene.environment = p.fromScene(room, .03).texture; scene.environmentIntensity = .55; p.dispose();
+  const relight = () => { const p = new THREE.PMREMGenerator(renderer); scene.environment = p.fromScene(room, .03).texture; p.dispose(); }; relight(); scene.environmentIntensity = .55; // again after the graphics chip was reset
   const key = new THREE.DirectionalLight("#fff1df", 1.55); key.position.set(-7, 24, 16); key.target.position.set(0, 9, 0); key.castShadow = true;
-  Object.assign(key.shadow.camera, { left: -9, right: 9, top: 12, bottom: -12, near: 4, far: 50 }); key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004; key.shadow.normalBias = .035; key.shadow.radius = 5;
+  Object.assign(key.shadow.camera, { left: -9, right: 9, top: 12, bottom: -12, near: 4, far: 50 }); key.shadow.mapSize.setScalar(lite ? 1024 : 2048); key.shadow.bias = -.0004; key.shadow.normalBias = .035; key.shadow.radius = 5;
   const rim = new THREE.DirectionalLight('#dfe8ff', .9); rim.position.set(9, 14, -12);
-  scene.add(key, key.target, rim); return { key };
+  scene.add(key, key.target, rim); return { key, relight };
 }
-export function makeRenderer(canvas, { shadows = true, alpha = true } = {}) {
-  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha, preserveDrawingBuffer: !canvas }); r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.15 // keeps clothes the colour they were painted
+export function makeRenderer(canvas, { shadows = true, alpha = true, lite = false } = {}) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: lite ? 'low-power' : 'default', alpha, preserveDrawingBuffer: !canvas }); r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.15 // keeps clothes the colour they were painted
  ; r.shadowMap.enabled = shadows; r.shadowMap.type = THREE.PCFShadowMap; r.localClippingEnabled = true; return r;
 }
 export { THREE };

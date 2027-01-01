@@ -64,13 +64,30 @@ export function ask(title, yes, fn) {
 const canvas = $('#stage'), view = $('#view');
 let R, scene, cam, doll, yaw = -.3, yawTo = -.3, zoom = 1, focus = .5, dirty = true, frame = null, showing = null, builtKey = '';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+// Phones and tablets refuse 3D for a while after a graphics crash or when memory is short. So startup tries again, with
+// lighter graphics, and a device that lost its graphics while the app was in use keeps the lighter ones.
+const LITE = 'szafa.lite'; let lite = false, why = ''; try { lite = !!localStorage.getItem(LITE); } catch { /* no storage */ }
+canvas.addEventListener('webglcontextcreationerror', e => why = e.statusMessage || why);
+async function openGraphics() {
+  for (const wait of [0, 0, 700, 1500, 3000]) {
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    try { return makeRenderer(canvas, { lite }); } catch (e) { why ||= e.message; lite = true; }
+  }
+  return null;
+}
+function trouble(text, detail) {
+  $('#loading')?.remove(); $('#trouble')?.remove();
+  $('#app').append(h('div', { id: 'trouble', role: 'alert' }, h('p', {}, text), h('button', { class: 'btn main', onclick: () => location.reload() }, 'Try again'), detail && h('small', {}, 'Details: ' + String(detail).slice(0, 300))));
+}
 function initStage() {
-  R = makeRenderer(canvas); scene = new THREE.Scene(); lightRoom(R, scene); cam = new THREE.PerspectiveCamera(24, 1, 1, 400);
+  scene = new THREE.Scene(); const { relight } = lightRoom(R, scene, lite);
+  canvas.addEventListener('webglcontextlost', () => { if (!document.hidden) try { localStorage.setItem(LITE, '1'); } catch { /* no storage */ } });
+  canvas.addEventListener('webglcontextrestored', () => { relight(); pendingBuild = dirty = true; }); cam = new THREE.PerspectiveCamera(24, 1, 1, 400);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ opacity: .26, color: '#2a1020' })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-  doll = new Doll({ texSize: Math.min(1024, R.capabilities.maxTextureSize) }); scene.add(doll.group);
+  doll = new Doll({ texSize: Math.min(lite ? 512 : 1024, R.capabilities.maxTextureSize) }); scene.add(doll.group);
   new ResizeObserver(size).observe(view); size(); window.addEventListener('tex', () => dirty = true); requestAnimationFrame(tick);
 }
-function size() { const r = view.getBoundingClientRect(); if (!r.width || !r.height) return; R.setPixelRatio(Math.min(2, devicePixelRatio || 1)); R.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; dirty = true; }
+function size() { const r = view.getBoundingClientRect(); if (!r.width || !r.height) return; R.setPixelRatio(Math.min(lite ? 1 : 2, devicePixelRatio || 1)); R.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; dirty = true; }
 const ease = { y0: null };
 function shot() { // what the camera should frame, in decimetres, and the padding around it in pixels
   const r = view.getBoundingClientRect(), J = doll.body?.J, top = doll.top || 18, head = J ? J.head[1] : 15;
@@ -276,18 +293,21 @@ function endTour() { $('#tour').hidden = true; delete app.dataset.tour; for (con
 
 // ---------------------------------------------------------------- start
 const studio = new Studio($('#studio'), {
-  show, repaint: d => { const ok = doll.repaint(d); dirty = true; return ok; }, part: d => doll.parts?.[d.id], build: () => { pendingBuild = false; rebuild(); }, turn: a => yawTo = a, enter: () => go('studio'), leave: to => { go(to || 'home'); }, thumbURL,
+  show, repaint: d => { const ok = doll.repaint(d); dirty = true; return ok; }, part: d => doll.parts?.[d.id], build: () => { pendingBuild = false; rebuild(); }, turn: a => yawTo = a, enter: () => go('studio'), leave: to => { go(to || 'home'); },
+  async thumbURL(d) { try { return await thumbURL(d); } catch (e) { console.warn(e); rebuild(); R.render(scene, cam); return canvas.toDataURL('image/webp', .6); } }, // no room for a second 3D picture: use the big one
   save(d, put) { state.mine = [d, ...state.mine.filter(m => m.id !== d.id)]; state.ats[d.id] = after(Math.max(state.ats[d.id] || 0, state.gone[d.id] || 0)); delete state.gone[d.id]; scheduleSync(); if (put) state.worn = putOn(state.worn.filter(w => w.id !== d.id), d); else state.worn = state.worn.map(w => w.id === d.id ? structuredClone(d) : w); state.cat = 'mine'; query = ''; save(); },
   count: () => state.mine.length,
 });
-function start(kept) {
+async function start(kept) {
   const old = kept?.av ? kept : load(); state = { ...START(), ...(old || {}) }; state.worn = state.worn.filter(d => CUTS[d.cut]);
   state.gone ||= {}; if (!state.ats) { state.ats = {}; state.mine.forEach((d, i) => state.ats[d.id] = state.mine.length - i); state.avAt = state.lookAt = old ? 1 : 0; } // saved before sync existed
   remember();
   for (const [id, art] of [['go-wardrobe', wardrobe], ['go-avatar', mirror], ['go-editor', table]]) $(`#${id} .art`).innerHTML = art();
   $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => go('avatar'); $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
-  try { initStage(); } catch (e) { console.error(e); $('#loading').textContent = 'Szafa needs 3D graphics (WebGL), and this browser has it turned off.'; return; }
-  go('home'); syncNow(); if (!kept?.av) tour(); // Pins is always the first thing you see
+  const room = on => { for (const q of ['#places', '#sync', '#help']) $(q).inert = !on; }; room(false); // nothing to open until the avatar is there
+  R = await openGraphics(); if (!R) return trouble('This device isn’t letting Szafa use 3D graphics right now. Close other apps, restart the device and try again. Updating Chrome can help too.', why);
+  try { initStage(); go('home'); room(true); } catch (e) { console.error(e); return trouble('Something went wrong while setting up the room.', e.message); }
+  syncNow(); if (!kept?.av) tour(); // Pins is always the first thing you see
   document.fonts?.load('20px "Permanent Marker"').then(() => 0);
   Promise.all(['900 20px "Archivo Black"', '700 20px Fredoka', '700 20px Pacifico', '400 20px "Permanent Marker"'].map(f => document.fonts.load(f, 'aZż'))).then(() => pendingBuild = true, () => 0);
 }
