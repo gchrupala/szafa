@@ -217,6 +217,12 @@ function start(kept) {
   document.fonts?.load('20px "Permanent Marker"').then(() => 0);
   Promise.all(['900 20px "Archivo Black"', '700 20px Fredoka', '700 20px Pacifico', '400 20px "Permanent Marker"'].map(f => document.fonts.load(f, 'aZż'))).then(() => pendingBuild = true, () => 0);
 }
+// Chrome offers installation through this event; the button appears only when it is possible.
+let offer = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; $('#install').hidden = false; });
+window.addEventListener('appinstalled', () => { offer = null; $('#install').hidden = true; navigator.storage?.persist?.().catch(() => 0); });
+$('#install').onclick = async () => { const o = offer; if (!o) return; offer = null; $('#install').hidden = true; await o.prompt(); };
+try { navigator.serviceWorker?.register('sw.js').catch(e => console.info('Offline copy unavailable:', e.message)); } catch { /* not allowed in an embedded page */ }
 window.claude?.hot?.snapshot?.(() => state);
 window.claude?.hot?.ready ? window.claude.hot.ready(d => start(d)) : start(window.claude?.hot?.data);
 if (/[?&]test/.test(location.search)) window.szafa = { get state() { return state; }, get doll() { return doll; }, studio, go };

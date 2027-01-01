@@ -14,6 +14,12 @@ There is no build step, but it needs a web server (opening the file directly wil
 
 Then open <http://localhost:8000>. The avatar, outfit and designs are stored in that browser only.
 
+## Install it in Chrome
+
+Open the app from `http://localhost:8000` or any `https` address, then choose **Install app** in the corner of the room (or the install icon in the address bar). It gets its own window and icon and works offline. Designs are kept per address, so ones made on localhost do not appear on a hosted copy.
+
+`sw.js` does the offline part. After adding or removing files, run `node tools/build_pwa.mjs` to refresh `precache.json` and the icons.
+
 ## Code
 
 | File | What it does |
