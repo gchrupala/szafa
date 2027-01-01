@@ -1,6 +1,6 @@
 // Szafa: the room, the wardrobe and the avatar mirror. The sewing table lives in editor.js.
 import { Doll, THREE, lightRoom, makeRenderer, texturesReady, HAIR_COLORS } from './stage.js';
-import { POSES, FACE_SHAPES } from './body.js';
+import { POSES, FACE_SHAPES, BUILD, MUSCLE } from './body.js';
 import { CUTS } from './cuts.js';
 import { ITEMS, ITEM, SETS, CATS, PALETTE } from './catalog.js';
 import { sprite, thumbURL, COLS, TW, TH } from './thumbs.js';
@@ -32,9 +32,9 @@ export function slider(label, value, on, { min = -1, max = 1, step = .02, show }
 const KEY = 'szafa.v2', OLD_KEY = 'szafa.v1'; // v1 held a single avatar; it is read once and left alone
 const newId = () => 'av-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 // Each avatar (a "person" here) has a name, a body and its own outfit. `at` is the time of the last change, 0 if untouched.
-const person = (name = 'My avatar', id = newId()) => ({ id, name, at: 0, av: { gender: 0, height: 168, build: 0, muscle: .2, shape: 'oval', face: {}, skin: '#c98d68', hair: 'bob02', hairColor: '#35221a', brows: 'eyebrow005', eyes: 'brown' }, worn: SETS[0].items.map(id => structuredClone(ITEM.get(id))), pose: 'relaxed', tuck: null });
+const person = (name = 'My avatar', id = newId()) => ({ id, name, at: 0, av: { gender: 0, height: 168, build: 0, muscle: .2, shape: 'oval', face: {}, skin: '#c98d68', hair: 'long01', hairColor: '#35221a', brows: 'eyebrow010', eyes: 'brown', mood: 'smile' }, worn: SETS[0].items.map(id => structuredClone(ITEM.get(id))), pose: 'relaxed', tuck: null });
 /** Fills gaps, and leaves out clothes this version cannot sew. */
-const whole = p => { const d = person(); return { ...d, ...p, name: typeof p.name === 'string' && p.name ? p.name : d.name, av: { ...d.av, ...p.av }, worn: Array.isArray(p.worn) ? p.worn.filter(w => w && CUTS[w.cut]) : d.worn, pose: POSES[p.pose] ? p.pose : 'relaxed', tuck: p.tuck ?? null }; };
+const whole = p => { const d = person(); return { ...d, ...p, name: typeof p.name === 'string' && p.name ? p.name : d.name, av: { ...d.av, mood: null, ...p.av }, worn: Array.isArray(p.worn) ? p.worn.filter(w => w && CUTS[w.cut]) : d.worn, pose: POSES[p.pose] ? p.pose : 'relaxed', tuck: p.tuck ?? null }; };
 /** state.av, worn, pose and tuck always mean those of the avatar in the room. */
 function makeState(s) {
   s = { people: [], who: null, mine: [], ats: {}, gone: {}, toured: false, cat: 'Costumes', ...s }; if (!s.people.length) s.people = [person()]; if (!s.people.some(p => p.id === s.who)) s.who = s.people[0].id;
@@ -99,10 +99,10 @@ function initStage() {
   new ResizeObserver(size).observe(view); size(); window.addEventListener('tex', () => dirty = true); requestAnimationFrame(tick);
 }
 function size() { const r = view.getBoundingClientRect(); if (!r.width || !r.height) return; R.setPixelRatio(Math.min(lite ? 1 : 2, devicePixelRatio || 1)); R.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; dirty = true; }
-const ease = { y0: null };
+const ease = { y0: null }; // c: 0 keeps the floor in place on narrow screens, 1 keeps the middle
 function shot() { // what the camera should frame, in decimetres, and the padding around it in pixels
   const r = view.getBoundingClientRect(), J = doll.body?.J, top = doll.top || 18, head = J ? J.head[1] : 15;
-  const m = frame || app.dataset.mode; if (m === 'face') return { y0: head - 1.5, y1: head + 2.55, t: 10, b: 10, r };
+  const m = frame || app.dataset.mode; if (m === 'face') return { y0: head - 1.5, y1: head + 2.55, t: 10, b: 10, c: 1, r };
   if (m === 'home') return { y0: -.25, y1: Math.max(top, 17.4) + .2, t: r.height * .05, b: innerWidth < 760 ? 148 : Math.max(96, r.height * .11), r };
   if (m === 'studio' && doll.wear) { const [a, b] = doll.wear, k = Math.max(0, 5 - (b - a)) / 2; return { y0: a - k - .4, y1: b + k + .4, t: 14, b: 14, r }; } // look at the garment itself
   return { y0: -.3, y1: top + .2, t: 14, b: 14, r };
@@ -112,20 +112,23 @@ function tick() {
   if (pendingBuild) { pendingBuild = false; rebuild(); }
   if (Math.abs(yawTo - yaw) > .002) { yaw += (yawTo - yaw) * (calm.matches ? 1 : .2); dirty = true; }
   const s = shot(), k = ease.y0 == null || calm.matches ? 1 : .22; if (!s.r.width) return;
-  for (const q of ['y0', 'y1', 't', 'b']) { const v = ease[q] ?? s[q]; ease[q] = v + (s[q] - v) * k; if (Math.abs(ease[q] - v) > .002) dirty = true; }
+  s.c ??= 0; for (const q of ['y0', 'y1', 't', 'b', 'c']) { const v = ease[q] ?? s[q]; ease[q] = v + (s[q] - v) * k; if (Math.abs(ease[q] - v) > .002) dirty = true; }
   if (!dirty) return; dirty = false;
   const H = s.r.height, p = Math.max(5, H - ease.t - ease.b) / (ease.y1 - ease.y0), wide = frame === 'face' ? 4.4 : app.dataset.mode === 'studio' ? 7 : app.dataset.mode === 'home' ? 11.5 : 8.6, pp = Math.min(p, s.r.width / wide) * zoom;
-  const mid = ease.y0 + (ease.y1 - ease.y0) * focus, base = ease.y0 + (H / 2 - ease.b) / (pp / zoom), cy = base + (mid - base) * Math.min(1, (zoom - 1) * 1.6), d = H / pp / 2 / Math.tan(cam.fov * Math.PI / 360);
+  const mid = ease.y0 + (ease.y1 - ease.y0) * focus, low = ease.y0 + (H / 2 - ease.b) / (pp / zoom), base = low + ((ease.y0 + ease.y1) / 2 - low) * ease.c, cy = base + (mid - base) * Math.min(1, (zoom - 1) * 1.6), d = H / pp / 2 / Math.tan(cam.fov * Math.PI / 360);
   cam.position.set(0, cy + d * .045, d); cam.lookAt(0, cy, 0); cam.updateProjectionMatrix(); doll.group.rotation.y = yaw; R.render(scene, cam);
 }
 let pendingBuild = false;
 const HIDES = new Set(['head', 'face', 'mask', 'ears', 'back']); // nothing may cover the face while it is being edited
-const outfit = () => showing || (frame === 'face' ? state.worn.filter(d => !HIDES.has(CUTS[d.cut].slot)) : state.worn);
+const undressed = () => app.dataset.mode === 'avatar' && avTab === 'Body'; // body shape is judged without clothes, in underwear if state.undies
+const outfit = () => showing || (undressed() ? [] : frame === 'face' ? state.worn.filter(d => !HIDES.has(CUTS[d.cut].slot)) : state.worn);
+const FRINGES = new Set(['short03', 'bob01', 'bob02', 'braid01']); // these hang over an eye
+const pinned = () => frame === 'face' && (avTab === 'Features' || avTab === 'Face shape') && FRINGES.has(state.av.hair);
 /** Show other clothes than the worn ones (the studio does this); null goes back. */
 function show(list) { showing = list; pendingBuild = true; }
 const refresh = () => { pendingBuild = true; save(); };
 function rebuild() {
-  doll.build(state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck });
+  doll.build(pinned() ? { ...state.av, hair: 'ponytail01' } : state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck, bare: undressed() && (state.undies ? 'underwear' : true) });
   const b = new THREE.Box3(), c = new THREE.Box3(); doll.group.rotation.y = 0; doll.group.updateMatrixWorld(true); doll.group.traverse(m => { if (m.isMesh) { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox); if (m.name === 'cloth' || m.name === 'extra') c.union(m.geometry.boundingBox); } }); doll.wear = c.isEmpty() ? null : [c.min.y, c.max.y]; doll.top = b.max.y; dirty = true; $('#loading')?.remove();
 }
 { // drag turns, wheel and pinch zoom
@@ -209,7 +212,9 @@ const FEATURES = {
   Eyes: [['eyeSize', 'Size'], ['eyeSpace', 'Spacing'], ['eyeTilt', 'Tilt'], ['eyeOpen', 'Openness'], ['eyeFold', 'Eyelid fold']], Eyebrows: [['browHeight', 'Height'], ['browAngle', 'Angle']], Nose: [['noseWidth', 'Width'], ['noseLength', 'Length'], ['noseOut', 'Forward'], ['noseBridge', 'Bridge'], ['noseTip', 'Tip'], ['nostrils', 'Nostrils']],
   Mouth: [['mouthWidth', 'Width'], ['upperLip', 'Upper lip'], ['lowerLip', 'Lower lip'], ['mouthHeight', 'Height']], 'Ears and neck': [['earSize', 'Ear size'], ['earOut', 'Ears out'], ['earPoint', 'Elf ears', 0], ['neckWidth', 'Neck width']],
 };
-const ALL = 'My avatars'; let avTab = 'Body';
+const PARTS = [['shoulders', 'Shoulders'], ['breasts', 'Breasts'], ['waist', 'Waist'], ['hips', 'Hips'], ['buttocks', 'Buttocks']];
+const MOODS = [[null, 'Calm'], ['smile', 'Smiling'], ['happy', 'Happy'], ['surprised', 'Surprised'], ['sad', 'Sad'], ['serious', 'Serious']];
+const ALL = 'My avatars'; let avTab = ALL;
 // Little portraits, taken with the room's own camera so that weak devices need no second 3D picture.
 const faces = new Map(); let sitter, sitting = 0;
 function portrait() {
@@ -232,7 +237,7 @@ function addPerson(p, text) { p.at = after(0); save(); state.people.push(p); mee
 function peopleTab() {
   const me = cur(), one = p => h('div', { class: 'card-wrap' }, h('button', { class: 'item', 'aria-pressed': p === cur(), 'data-id': p.id, onclick: () => { if (p === cur()) return; meet(p); drawAvatar(); toast(`${p.name} is in the room.`); } }, h('i', { style: { backgroundImage: faces.has(p.id) ? `url(${faces.get(p.id).url})` : 'none', backgroundSize: 'contain' } }), h('span', {}, p.name)),
     state.people.length > 1 && h('div', { class: 'own' }, h('button', { 'aria-label': 'Remove ' + p.name, title: 'Remove', html: icon.trash, onclick: () => ask(`Remove ${p.name} and their outfit? Your designs stay.`, 'Remove', () => { save(); state.people = state.people.filter(q => q.id !== p.id); state.gone[p.id] = after(p.at); faces.delete(p.id); if (state.who === p.id) state.who = state.people[0].id; remember(); scheduleSync(); refresh(); drawAvatar(); toast(`${p.name} is gone.`); }) })));
-  const grid = h('div', { class: 'people' }, h('div', { class: 'card-wrap' }, h('button', { class: 'item new', id: 'new-avatar', onclick: () => { avTab = 'Body'; addPerson(person(freeName()), 'Say hello to someone new.'); } }, h('i', { html: icon.plus }), h('span', {}, 'New avatar'))), state.people.map(one));
+  const grid = h('div', { class: 'people' }, h('div', { class: 'card-wrap' }, h('button', { class: 'item new', id: 'new-avatar', onclick: () => addPerson(person(freeName()), 'Say hello to someone new.') }, h('i', { html: icon.plus }), h('span', {}, 'New avatar'))), state.people.map(one));
   const name = h('input', { type: 'text', id: 'avatar-name', maxlength: 30, value: me.name, autocomplete: 'off', oninput: () => { me.name = name.value.trim() || 'My avatar'; save(); const t = grid.querySelector(`[data-id="${me.id}"] span`); if (t) t.textContent = me.name; } });
   takePortraits(grid);
   return [h('p', { class: 'hint' }, 'Tap one to bring them into the room. Each has their own outfit, and they all share your designs.'), grid, h('label', { class: 'named' }, h('span', {}, 'Name'), name),
@@ -245,17 +250,23 @@ function drawAvatar() {
   const fill = () => {
     frame = avTab === 'Body' || avTab === ALL ? null : 'face'; zoom = 1; if (frame) yawTo = avTab === 'Hair' ? -.5 : -.12; pendingBuild = true; let k = [];
     if (avTab === ALL) k = peopleTab();
-    if (avTab === 'Body') { const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Gender' }, [['Female', 0], ['In between', .5], ['Male', 1]].map(([n, v]) => h('button', { 'aria-pressed': Math.abs(a.gender - v) < .01, onclick: e => { set('gender', v); g.querySelector('input').value = v; for (const b of seg.children) b.setAttribute('aria-pressed', b === e.target); } }, n))), g = slider('Fine-tune', a.gender, v => { set('gender', v); for (const b of seg.children) b.setAttribute('aria-pressed', false); }, { min: 0, max: 1 });
-      k = [field('Gender', seg, g), field('Height', slider('Height', a.height, v => set('height', v), { min: 140, max: 205, step: 1, show: v => `${v} cm` })), field('Build', slider('Slim to broad', a.build || 0, v => set('build', v)), slider('Muscle', a.muscle || 0, v => set('muscle', v), { min: 0, max: 1 }))]; }
+    if (avTab === 'Body') { const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Gender' }, [['Female', 0], ['In between', .5], ['Male', 1]].map(([n, v]) => h('button', { 'aria-pressed': Math.abs(a.gender - v) < .01, onclick: e => { set('gender', v); flat(); g.querySelector('input').value = v; for (const b of seg.children) b.setAttribute('aria-pressed', b === e.target); } }, n))), g = slider('Fine-tune', a.gender, v => { set('gender', v); flat(); for (const b of seg.children) b.setAttribute('aria-pressed', false); }, { min: 0, max: 1 });
+      const wear = h('div', { class: 'seg', role: 'group', 'aria-label': 'Underwear' }, [['Off', false], ['On', true]].map(([n, v]) => h('button', { 'aria-pressed': !!state.undies === v, onclick: e => { state.undies = v; refresh(); for (const b of wear.children) b.setAttribute('aria-pressed', b === e.target); } }, n)));
+      const figure = Object.fromEntries(PARTS.map(([p, n]) => [p, slider(n, a.figure?.[p] || 0, v => set('figure', { ...a.figure, [p]: v }))]));
+      const flat = () => { const i = figure.breasts.querySelector('input'); i.min = a.gender >= .99 ? 0 : -1; i.value = a.figure?.breasts || 0; }; flat(); // a male chest has nothing to take away
+      k = [field('Underwear on this screen', wear), field('Gender', seg, g), field('Height', slider('Height', a.height, v => set('height', v), { min: 140, max: 205, step: 1, show: v => `${v} cm` })), field('Build', slider('Slim to broad', a.build || 0, v => set('build', v), { min: BUILD[0], max: BUILD[1] }), slider('Soft to muscular', a.muscle || 0, v => set('muscle', v), { min: MUSCLE[0], max: MUSCLE[1] })),
+        field('Figure', ...Object.values(figure), h('button', { class: 'btn', onclick: () => { set('figure', {}); fill(); } }, 'Reset figure'))]; }
     if (avTab === 'Skin') k = [field('Skin colour', swatches(a.skin, c => set('skin', c), SKINS, 'Skin colour'))];
     if (avTab === 'Hair') k = [field('Style', pics(HAIRS, a.hair, 'hair', v => set('hair', v))), field('Hair colour', swatches(a.hairColor, c => set('hairColor', c), HAIR_COLORS, 'Hair colour')), field('Eyebrow colour', swatches(a.browColor || a.hairColor, c => set('browColor', c), HAIR_COLORS, 'Eyebrow colour'), h('button', { class: 'btn small', onclick: () => { set('browColor', null); drawAvatar(); } }, 'Match my hair'))];
     if (avTab === 'Face shape') k = [field('Shape', pics(FACE_SHAPES.map(s => [s, SHAPES[s]]), a.shape, 'shapes', v => set('shape', v)))];
     if (avTab === 'Features') { const eye = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Eye colour' }, Object.entries(EYES).map(([n, [v, c]]) => h('button', { class: 'sw', style: { '--c': c }, title: n, 'aria-label': n, 'aria-pressed': a.eyes === v, onclick: e => { set('eyes', v); for (const b of eye.children) b.setAttribute('aria-pressed', b === e.currentTarget); } }))); const bn = () => a.brows ? +a.brows.slice(-3) : 0, lab = h('b', {}, `Style ${bn()} of 12`), step = d => { const n = (bn() - 1 + d + 12) % 12 + 1; set('brows', 'eyebrow' + String(n).padStart(3, '0')); lab.textContent = `Style ${n} of 12`; };
-      k = [field('Eye colour', eye), ...Object.entries(FEATURES).map(([t, L]) => field(t, t === 'Eyebrows' && h('div', { class: 'stepper' }, h('button', { class: 'round', 'aria-label': 'Previous eyebrows', onclick: () => step(-1), html: icon.back }), lab, h('button', { class: 'round next', 'aria-label': 'Next eyebrows', onclick: () => step(1), html: icon.back })), ...L.map(([f, n, min]) => slider(n, a.face[f] || 0, v => { a.face = { ...a.face, [f]: v }; refresh(); }, { min: min ?? -1 })))), h('button', { class: 'btn', onclick: () => { a.face = {}; refresh(); fill(); } }, 'Reset features')]; }
+      const mood = h('div', { class: 'chips wrap', role: 'group', 'aria-label': 'Expression' }, MOODS.map(([v, n]) => h('button', { class: 'chip', 'aria-pressed': (a.mood || null) === v, onclick: e => { set('mood', v); for (const b of mood.children) b.setAttribute('aria-pressed', b === e.target); } }, n)));
+      k = [field('Expression', mood), field('Eye colour', eye), ...Object.entries(FEATURES).map(([t, L]) => field(t, t === 'Eyebrows' && h('div', { class: 'stepper' }, h('button', { class: 'round', 'aria-label': 'Previous eyebrows', onclick: () => step(-1), html: icon.back }), lab, h('button', { class: 'round next', 'aria-label': 'Next eyebrows', onclick: () => step(1), html: icon.back })), ...L.map(([f, n, min]) => slider(n, a.face[f] || 0, v => { a.face = { ...a.face, [f]: v }; refresh(); }, { min: min ?? -1 })))), h('button', { class: 'btn', onclick: () => { a.face = {}; refresh(); fill(); } }, 'Reset features')]; }
+    if (pinned()) k.unshift(h('p', {}, 'The hair is pinned back while you work on the face.'));
     body.replaceChildren(...k); body.scrollTop = 0;
   };
   const bar = h('div', { class: 'chips', role: 'group', 'aria-label': 'What to change' }, tabs.map(t => h('button', { class: 'chip', 'aria-pressed': t === avTab, onclick: e => { avTab = t; for (const b of bar.children) b.setAttribute('aria-pressed', b === e.target); fill(); } }, t)));
-  panel.replaceChildren(head(state.people.length > 1 ? cur().name : 'Your avatar', h('button', { class: 'btn small', onclick: () => { const r = (l, v) => l[Math.random() * l.length | 0], old = structuredClone(a); Object.assign(a, { gender: r([0, 0, 1, 1, .5]), height: 155 + Math.random() * 32 | 0, build: Math.random() * 1.1 - .5, muscle: Math.random() * .7, shape: r(FACE_SHAPES), skin: r(Object.values(SKINS).slice(0, 11)), hair: r(HAIRS)[0], hairColor: r(Object.values(HAIR_COLORS)), browColor: null, eyes: r(Object.values(EYES))[0], brows: 'eyebrow' + String(1 + Math.random() * 12 | 0).padStart(3, '0'), face: Object.fromEntries(Object.values(FEATURES).flat().filter(f => f[0] !== 'earPoint').map(f => [f[0], +(Math.random() * 1.1 - .55).toFixed(2)])) }); refresh(); drawAvatar(); toast('A whole new look.', 'Undo', () => { state.av = old; refresh(); drawAvatar(); }); } }, 'Random')), bar, body); fill(); bar.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  panel.replaceChildren(head(state.people.length > 1 ? cur().name : 'Your avatar', h('button', { class: 'btn small', onclick: () => { const r = (l, v) => l[Math.random() * l.length | 0], old = structuredClone(a); Object.assign(a, { gender: r([0, 0, 1, 1, .5]), height: 155 + Math.random() * 32 | 0, build: +(Math.random() * 2 - .8).toFixed(2), muscle: +(Math.random() * 1.3 - .4).toFixed(2), figure: Object.fromEntries(PARTS.map(([p]) => [p, +(Math.random() * 1.2 - .6).toFixed(2)])), shape: r(FACE_SHAPES), skin: r(Object.values(SKINS).slice(0, 11)), hair: r(HAIRS)[0], hairColor: r(Object.values(HAIR_COLORS)), browColor: null, eyes: r(Object.values(EYES))[0], brows: 'eyebrow' + String(1 + Math.random() * 12 | 0).padStart(3, '0'), face: Object.fromEntries(Object.values(FEATURES).flat().filter(f => f[0] !== 'earPoint').map(f => [f[0], +(Math.random() * 1.1 - .55).toFixed(2)])) }); refresh(); drawAvatar(); toast('A whole new look.', 'Undo', () => { state.av = old; refresh(); drawAvatar(); }); } }, 'Random')), bar, body); fill(); bar.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 // ---------------------------------------------------------------- sync with GitHub
@@ -341,7 +352,7 @@ const studio = new Studio($('#studio'), {
 async function start(kept) {
   state = makeState(kept?.people ? kept : kept?.av ? upgrade(kept) : load()); state.people = state.people.map(whole); remember();
   for (const [id, art] of [['go-wardrobe', wardrobe], ['go-avatar', mirror], ['go-editor', table]]) $(`#${id} .art`).innerHTML = art();
-  $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => { avTab = state.people.length > 1 ? ALL : 'Body'; go('avatar'); }; $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
+  $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => { avTab = ALL; go('avatar'); }; $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
   const room = on => { for (const q of ['#places', '#sync', '#help']) $(q).inert = !on; }; room(false); // nothing to open until the avatar is there
   R = await openGraphics(); if (!R) return trouble('This device isn’t letting Szafa use 3D graphics right now. Close other apps, restart the device and try again. Updating Chrome can help too.', why);
   try { initStage(); go('home'); room(true); } catch (e) { console.error(e); return trouble('Something went wrong while setting up the room.', e.message); }

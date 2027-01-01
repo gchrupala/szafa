@@ -61,17 +61,19 @@ function clothMaterial({ fabric = 'cotton', color, mapF, mapB, win, trim, trimW 
     s.vertexShader = VERT + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat=aUv;vInfo=aInfo;vRef=aRef;');
     s.fragmentShader = FRAG + s.fragmentShader
       .replace('#include <map_fragment>', `
-        if(vInfo.y<0.)discard;vec2 q=(vPat-win.xy)/win.z;vec3 cf=texture2D(mapF,q+.5).rgb,cb=texture2D(mapB,vec2(.5-q.x,q.y+.5)).rgb;
+        if(vInfo.y<-.002)discard;vec2 q=(vPat-win.xy)/win.z;vec3 cf=texture2D(mapF,q+.5).rgb,cb=texture2D(mapB,vec2(.5-q.x,q.y+.5)).rgb;
         float aa=fwidth(vInfo.x)+1e-5;diffuseColor.rgb*=mix(cb,cf,smoothstep(-aa,aa,vInfo.x));
         if(trimW>0.)diffuseColor.rgb=mix(trimC,diffuseColor.rgb,smoothstep(trimW-.012,trimW+.012,vInfo.y));
         if(stitch>0.){float e=fwidth(vInfo.y);float on=step(.4,fract((vPat.x+vPat.y*1.37)*7.));diffuseColor.rgb*=1.-.22*on*smoothstep(.014+e,.006,abs(vInfo.y-stitch));}
-        diffuseColor.rgb*=.72+.28*smoothstep(0.,.05,vInfo.y);
+        diffuseColor.rgb*=vInfo.y>1e-4?.72+.28*smoothstep(0.,.05,vInfo.y):.92;
         ${f.sequin ? 'vec2 sq=vPat*14.;sq.x+=.5*mod(floor(sq.y),2.);vec2 id=floor(sq),c=fract(sq)-.5;float sp=h21(id);diffuseColor.rgb*=mix(.5,1.5,sp)*smoothstep(.52,.4,length(c))+.15;' : ''}
-        if(!gl_FrontFacing)diffuseColor.rgb*=${mapF ? '.5' : '.92'};`)
+        if(!gl_FrontFacing)diffuseColor.rgb*=${mapF ? '.62' : '.92'};`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        {float h=cloth();vec3 sx=dFdx(vViewPosition),sy=dFdy(vViewPosition);vec3 dp=vec3(dFdx(h),dFdy(h),0.);float fd=gl_FrontFacing?1.:-1.;
+        {float h=cloth();vec3 sx=dFdx(vViewPosition),sy=dFdy(vViewPosition);vec3 dp=vec3(dFdx(h),dFdy(h),0.); // outside any branch: derivatives need the neighbouring pixels
+         if(!gl_FrontFacing)normal=-normal; // light comes through cloth, so its inside is lit like its outside, only dimmer
+         else if(vInfo.y>.006){float fd=gl_FrontFacing?1.:-1.;
          vec3 R1=cross(sy,normal),R2=cross(normal,sx);float det=dot(sx,R1)*fd;vec3 g=sign(det)*(dp.x*R1+dp.y*R2);normal=normalize(abs(det)*normal-g*fd*-1.*-1.);
-         ${f.sequin ? 'vec2 sq=vPat*14.;sq.x+=.5*mod(floor(sq.y),2.);vec2 id=floor(sq);normal=normalize(normal+.55*(vec3(h21(id),h21(id+7.),h21(id+13.))-.5));' : ''}}`);
+         ${f.sequin ? 'vec2 sq=vPat*14.;sq.x+=.5*mod(floor(sq.y),2.);vec2 id=floor(sq);normal=normalize(normal+.55*(vec3(h21(id),h21(id+7.),h21(id+13.))-.5));' : ''}}}`);
   };
   m.customProgramCacheKey = () => 'cloth' + mode + (f.sheen ? 's' : '') + !!mapF;
   return m;
@@ -94,12 +96,15 @@ const canvasTex = (d, cut, win, back, S) => { const c = document.createElement('
 export const HAIR_COLORS = { Black: '#17120f', 'Dark brown': '#35221a', Brown: '#5a3826', Chestnut: '#7a4426', Auburn: '#8a3a1e', Ginger: '#c0622a', 'Dark blonde': '#a8824f', Blonde: '#d9b676', Platinum: '#ece0c4', Grey: '#9a9a9c', White: '#f1eff0', Pink: '#ee83ac', Red: '#c61f2e', Purple: '#7c49b8', Blue: '#2f63c9', Teal: '#1e9c9b', Green: '#3f9a51' };
 const disposeOf = o => o.traverse(c => { c.geometry?.dispose(); const m = c.material; if (m) { for (const u of m.userData.own || []) u.dispose(); m.dispose(); } });
 
+const join = (A, a, b, k = 0) => { const o = new A(a.length + b.length); o.set(a); for (let i = 0; i < b.length; i++) o[a.length + i] = b[i] + k; return o; };
+let skinAll; const wholeSkin = () => skinAll ||= { v: join(Uint16Array, arr('body.v'), arr('gap.v')), uv: join(Float32Array, arr('body.uv'), arr('gap.uv')), f: join(Uint32Array, arr('body.f'), arr('gap.f'), arr('body.v').length) };
+const between = i => Math.abs(bodyAt.x[i]) < .6 && Math.abs(bodyAt.y[i] - LAND.crotch - .1) < .55; // where briefs are smoother than the skin under them
 export class Doll {
   constructor({ texSize = 1024, mannequin = false } = {}) { this.group = new THREE.Group(); this.S = texSize; this.mannequin = mannequin; this.meshes = []; }
   clear() { disposeOf(this.group); this.group.clear(); }
   add(geo, mat, name, shadow = true) { const m = new THREE.Mesh(geo, mat); m.name = name; m.castShadow = shadow; m.receiveShadow = true; this.group.add(m); return m; }
 
-  /** outfit: list of designs. opts: {pose, tuck} */
+  /** outfit: list of designs. opts: {pose, tuck, bare: true for no underwear either, 'underwear' for a plain set of it} */
   build(av, outfit, opts = {}) {
     this.clear(); this.parts = {};
     const items = outfit.map(d => ({ d, cut: resolve(d) })).filter(x => x.cut).sort((a, b) => this.layer(a, opts, outfit) - this.layer(b, opts, outfit));
@@ -109,8 +114,14 @@ export class Doll {
     const under = { fabric: 'cotton', color: this.mannequin ? '#e9e4de' : '#f3efe9', ease: .012, gap: .006, loose: 1, thick: .02 };
     const tank = { ...under, top: { neck: bare ? { type: 'strapless', top: LAND.chestTop } : { type: 'scoop', w: .95, deep: 1.25, back: .7 }, hem: bare ? LAND.chestBottom : 1.05, sleeve: null, hole: -.1 } };
     const brief = items.find(x => x.cut.legs?.brief), barePart = items.find(x => x.cut.top && bare && x.cut.slot !== 'outer');
-    const shorts = { ...under, legs: brief ? { waist: LAND.pantTop, brief: 1.15 } : { waist: LAND.pantTop, end: .47 } };
-    const layers = [{ cut: shorts, d: { color: brief?.d.color || under.color }, under: 1 }, { cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }, ...items];
+    const short = Math.min(.47, ...items.filter(x => x.cut.legs?.end != null).map(x => x.cut.legs.end - .07)); // never longer than what is worn over them
+    const shorts = { ...under, legs: { waist: LAND.pantTop, end: short } };
+    const plain = { color: '#aaa4a8' }, band = { ...under, top: { neck: { type: 'strapless', top: LAND.chestTop }, hem: LAND.chestBottom, sleeve: null, hole: -.1 } };
+    const set = opts.bare !== 'underwear' ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: plain, under: 1 }, ...(av.gender < .75 || av.figure?.breasts > .2 ? [{ cut: band, d: plain, under: 1 }] : [])];
+    // worn underwear takes the place of the built-in set; a plain half is added where only one is worn
+    const low = items.some(x => x.cut.slot === 'under'), up = items.some(x => x.cut.slot === 'undertop');
+    const rest = low || up ? [...(low || items.some(x => x.cut.legs?.brief) ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: { color: under.color }, under: 1 }]), ...(up || av.gender >= .75 || items.some(x => x.cut.legs?.brief) ? [] : [{ cut: band, d: { color: under.color }, under: 1 }])] : null;
+    const layers = rest ? [...rest, ...items] : opts.bare ? [...set, ...items] : [...(brief ? [] : [{ cut: shorts, d: { color: under.color }, under: 1 }]), ...(brief?.cut.top ? [] : [{ cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }]), ...items];
     for (const l of layers) if (hasShell(l.cut)) l.cd = cutAll(l.cut);
     const solid = l => l.cd && !FABRICS[l.d.fabric || l.cut.fabric || 'cotton']?.alpha && !l.cut.net;
     layers.forEach((l, i) => { // trim away cloth that is fully hidden under another layer
@@ -163,12 +174,13 @@ export class Doll {
   /** Repaints one design without re-sewing it (used live in the editor). */
   repaint(design) { const l = this.parts[design.id || 'x']; if (!l?.tex) return false; l.d = design; l.tex.forEach((t, i) => { paintSide(t.image, design, resolve(design), l.win, !!i); t.needsUpdate = true; }); return true; }
 
-  hidden(layers) { const h = new Uint8Array(bodyAt.n); for (const l of layers) { const d = cutBody(l.cut), m = l.cut.sleeveW || l.cut.legW ? .45 : .14; for (let i = 0; i < h.length; i++) if (d[i] > (l.under ? .07 : m)) h[i] = 1; } return h; }
+  /** Skin well inside the cloth is left out. It carries on some way past every edge, as an armhole gapes when the arm moves. */
+  hidden(layers, edge = .35) { const h = new Uint8Array(bodyAt.n), sink = h.sink = new Float32Array(bodyAt.n); for (const l of layers) { const d = cutBody(l.cut), m = l.cut.sleeveW || l.cut.legW || l.cut.top ? .45 : .14; for (let i = 0; i < h.length; i++) { sink[i] = Math.max(sink[i], Math.min(.035, (d[i] + .06) * .4)); if (d[i] > (l.cut.legs && /^under/.test(l.cut.slot) && between(i) || l.cut.legs?.brief && between(i) ? .06 : l.under || /^under/.test(l.cut.slot) ? edge : m)) h[i] = 1; } } return h; }
+  /** The skin, less what is well covered. Under cloth it is drawn in a little, so that it can't poke through. */
   bodyGeo(body, layers) {
-    const v = arr('body.v'), uv = arr('body.uv'), f = arr('body.f'), h = this.hidden(layers), ix = []; const P = new Float32Array(v.length * 3), N = new Float32Array(v.length * 3);
-    if (!this.bt) { this.bt = new Uint32Array(f.length); for (let i = 0; i < f.length; i++) this.bt[i] = v[f[i]]; }
-    const n = normalsOf(body.Q, this.bt);
-    for (let i = 0; i < v.length; i++) for (let c = 0; c < 3; c++) { P[i * 3 + c] = body.Q[v[i] * 3 + c]; N[i * 3 + c] = n[v[i] * 3 + c]; }
+    const { v, uv, f } = wholeSkin(), h = this.hidden(layers), ix = []; const P = new Float32Array(v.length * 3), N = new Float32Array(v.length * 3);
+    const bt = this.bt ||= Uint32Array.from(f, i => v[i]), n = normalsOf(body.Q, bt);
+    for (let i = 0; i < v.length; i++) for (let c = 0; c < 3; c++) { N[i * 3 + c] = n[v[i] * 3 + c]; P[i * 3 + c] = body.Q[v[i] * 3 + c] - N[i * 3 + c] * h.sink[v[i]]; }
     for (let i = 0; i < f.length; i += 3) if (!(h[v[f[i]]] && h[v[f[i + 1]]] && h[v[f[i + 2]]])) ix.push(f[i], f[i + 1], f[i + 2]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(ix); return g;
   }

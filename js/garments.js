@@ -48,7 +48,7 @@ export function cutAt(s, at, i) {
   if (s.legs) {
     const l = s.legs;
     if (!s.top) d = isArm ? -1 : Math.min(d, l.waist - y);
-    if (l.brief) d = Math.min(d, (y - (LAND.crotch - .12) - (Math.abs(x) - .28) * l.brief) * .7);
+    if (l.brief) d = Math.min(d, (y - (LAND.crotch - .12) - Math.max(0, Math.abs(x) - .28) * l.brief) * .7);
     else d = Math.min(d, (l.end - leg) * LEG_LEN);
   }
   if (s.band) { const [a, b] = s.band.r; d = s.band.on === 'arm' ? (at.aw[i] > .5 ? Math.min(arm - a, b - arm) * ARM_LEN : -1) : at.lw[i] > .3 || y < 0 ? Math.min((leg - a) * LEG_LEN, (b - leg) * LEG_LEN) : -1; if (s.band.only && x * s.band.only < 0) d = -1; }
@@ -72,11 +72,7 @@ function clip(pos, nrm, d, thick) {
     for (let c = 0; c < ST; c++) out.push(mix(out[a + c], out[b + c], t));
     return k;
   };
-  const lip = new Map(), inner = k => {
-    let q = lip.get(k); if (q != null) return q; q = out.length / ST; lip.set(k, q);
-    for (let c = 0; c < ST; c++) out.push(out[k * ST + c] - (c < 3 ? out[k * ST + 3 + c] * thick : 0));
-    return q;
-  }, rim = [];
+  const rim = [];
   for (let f = 0; f < T.tri.length; f += 3) {
     const v = [T.tri[f], T.tri[f + 1], T.tri[f + 2]], s = v.map(i => d[i] > 0), n = s[0] + s[1] + s[2];
     if (!n) continue;
@@ -87,9 +83,21 @@ function clip(pos, nrm, d, thick) {
     else { const B = vert(b), C = vert(c); tri.push(ab, B, C, ab, C, ac); p = ac; q = ab; }
     rim.push([p, q]);
   }
-  for (const [p, q] of rim) { const a = inner(p), b = inner(q); tri.push(p, a, q, q, a, b); }
+  // the folded edge faces away from the cloth, so it needs normals of its own
+  const face = new Map(), lip = new Map(), vec = (k, o) => [out[k * ST + o], out[k * ST + o + 1], out[k * ST + o + 2]];
+  for (const [p, q] of rim) { const t = V.sub(vec(q, 0), vec(p, 0)); for (const k of [p, q]) { const w = V.cross(t, vec(k, 3)), s = face.get(k) || [0, 0, 0]; face.set(k, s.map((x, c) => x + w[c])); } }
+  const fold = k => {
+    let q = lip.get(k); if (q != null) return q; q = out.length / ST; lip.set(k, q); const w = V.norm(face.get(k));
+    for (const th of [0, thick]) for (let c = 0; c < ST; c++) out.push(c < 3 ? out[k * ST + c] - out[k * ST + 3 + c] * th : c < 6 ? w[c - 3] : c === 9 ? 0 : out[k * ST + c]);
+    return q;
+  };
+  for (const [p, q] of rim) { const a = fold(p), b = fold(q); tri.push(a, a + 1, b, b, a + 1, b + 1); }
   return { v: out, tri, rim };
 }
+
+// how much each point belongs to the place where the legs meet
+const CROTCH = Float32Array.from({ length: T.n }, (_, i) => { const at = T.at, w = smooth(.62, .2, Math.abs(at.x[i])) * smooth(LAND.crotch - .8, LAND.crotch - .3, at.y[i]) * smooth(LAND.crotch + .6, LAND.crotch + .1, at.y[i]); return at.aw[i] < .1 && w > .01 ? w : 0; });
+const CROTCH_LOW = CROTCH.map((w, i) => w * smooth(.4, .1, T.at.y[i] - LAND.crotch)); // briefs: only the underside
 
 // ---------------------------------------------------------------- outfit context: one posed body, dressed from the inside out
 export class Fitting {
@@ -175,6 +183,18 @@ export class Fitting {
       const q = i * 3, h = (P[q] - base[q]) * N[q] + (P[q + 1] - base[q + 1]) * N[q + 1] + (P[q + 2] - base[q + 2]) * N[q + 2], m = cl[i] + gap;
       if (h < m) for (let c = 0; c < 3; c++) P[q + c] += N[q + c] * (m - h);
       if (P[q + 1] < .015) P[q + 1] = .015;
+    }
+    if (s.legs) { // where the legs meet, ease the cloth into a smooth arch; the skin there is out of sight
+      const w = s.legs.brief ? CROTCH_LOW : CROTCH, mid = (this.J.thigh_l[0] + this.J.thigh_r[0]) / 2;
+      for (let q = 0; q < 24; q++) {
+        const B = Float32Array.from(P);
+        for (let i = 0; i < n; i++) if (w[i]) for (let c = 0; c < 3; c++) { let m = 0; for (let j = st[i]; j < st[i + 1]; j++) m += B[l[j] * 3 + c]; P[i * 3 + c] += (m / (st[i + 1] - st[i]) - B[i * 3 + c]) * w[i] * .7; }
+        for (let i = 0; i < n; i++) if (w[i] && at.lw[i] > .5 && Math.abs(at.x[i]) > .02) { const g = Math.sign(at.x[i]); const least = Math.min(.012, (base[i * 3] - mid) * g - off[i]); if ((P[i * 3] - mid) * g < least) P[i * 3] = mid + least * g; } // broad thighs may cross the middle
+      }
+      for (let i = 0; i < n; i++) if (w[i]) { // further down the thigh the skin can be seen, so the cloth has to clear it again
+        const q = i * 3, h = (P[q] - base[q]) * N[q] + (P[q + 1] - base[q + 1]) * N[q + 1] + (P[q + 2] - base[q + 2]) * N[q + 2], m = (cl[i] + gap - h) * smooth(LAND.crotch - .2, LAND.crotch - .5, at.y[i]);
+        if (m > 0) for (let c = 0; c < 3; c++) P[q + c] += N[q + c] * m;
+      }
     }
     const nr = normalsOf(P, T.tri), mesh = clip(P, nr, d, s.thick ?? .05);
     for (let i = 0; i < n; i++) if (d[i] > -.12) {

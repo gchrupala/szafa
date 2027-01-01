@@ -9,6 +9,7 @@ import base64, json, os, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+from even_skin import even_skin, close_seams
 
 D = sys.argv[1].rstrip('/') + '/'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
@@ -73,6 +74,7 @@ for g, k in (('female', 'F'), ('male', 'M')):
         M[k + 'h' + h] = delta((f'macrodetails/height/{g}-young-averagemuscle-averageweight-{h}height', 1))
         M[k + 'w' + h] = delta((f'macrodetails/universal-{g}-young-averagemuscle-{h}weight', 1))
     M[k + 'mus'] = delta((f'macrodetails/universal-{g}-young-maxmuscle-averageweight', 1))
+    M[k + 'soft'] = delta((f'macrodetails/universal-{g}-young-minmuscle-averageweight', 1))
 def both(n): return [(n, 1), (n.replace('/l-', '/r-'), 1)]
 for s in ('oval', 'round', 'square', 'rectangular', 'triangular', 'invertedtriangular', 'diamond'):
     M['shape_' + s] = delta(('head/head-' + s, 1))
@@ -110,16 +112,38 @@ pairs = {  # slider: (minus, plus)
 for k, (a, b) in pairs.items():
     for s, n in (('-', a), ('+', b)):
         M[k + s] = delta(*(both(n) if '/l-' in n else [(n, 1)]))
+# figure sliders, each on its own part of the body (how far they go is set in js/body.js)
+cup = 'breast/female-young-averagemuscle-averageweight-'
+for k, a, b in (('shoulders', 'measure/measure-shoulder-dist-decr', 'measure/measure-shoulder-dist-incr'),
+                ('breasts', cup + 'mincup-averagefirmness', cup + 'maxcup-averagefirmness'),
+                ('hips', 'hip/hip-scale-horiz-decr', 'hip/hip-scale-horiz-incr'),
+                ('buttocks', 'buttocks/buttocks-volume-decr', 'buttocks/buttocks-volume-incr')):
+    M[k + '-'], M[k + '+'] = delta((a, 1)), delta((b, 1))
+# MakeHuman's waist mostly changes depth, so the sides move too, fading out above and below and leaving the arms alone
+mid = base + .5 * (M['F'] + M['M'])
+limb = W[:, [i for i, b in enumerate(bones) if b.split('_')[0] in ('upperarm', 'lowerarm', 'hand', 'index', 'middle', 'ring', 'pinky', 'thumb')]].sum(1)
+side = np.zeros((NV, 3)); side[:, 0] = mid[:, 0] * np.exp(-((mid[:, 1] - 2.3) / .65) ** 2) * (1 - limb)
+M['waist-'] = delta(('measure/measure-waist-circ-decr', 1)) - .15 * side
+M['waist+'] = delta(('measure/measure-waist-circ-incr', 1)) + .14 * side
+M['bulge'] = delta(('pelvis/bulge-incr', 1))   # a smooth, plain contour for male bodies
 # a friendlier resting face than MakeHuman's neutral one
 expr = 'expression/units/caucasian/'
 M['calm'] = delta((expr + 'mouth-corner-puller', .42), (expr + 'eyebrows-left-inner-up', .5), (expr + 'eyebrows-right-inner-up', .5))
+def lr(n, k): return [(f'{expr}{n % s}', k) for s in ('left', 'right')]
+puller = expr + 'mouth-corner-puller'
+# moods, each on top of 'calm'
+M['expr_smile'] = delta((puller, .45), *lr('eye-%s-slit', .12), *lr('eyebrows-%s-inner-up', .45))
+M['expr_happy'] = delta((puller, .68), *lr('eye-%s-slit', .25), *lr('eyebrows-%s-up', .35), *lr('eyebrows-%s-inner-up', .5))
+M['expr_surprised'] = delta(*lr('eyebrows-%s-up', .9), *lr('eyebrows-%s-inner-up', 1), *lr('eye-%s-opened-up', .7), (puller, -.3))
+M['expr_sad'] = delta(*lr('eyebrows-%s-inner-up', 1.4), (puller, -.42), (expr + 'mouth-depression', .6))
+M['expr_serious'] = delta(*lr('eyebrows-%s-inner-up', -.5), *lr('eyebrows-%s-down', .35), (puller, -.42))
 M['earPoint+'] = delta(*both('ears/l-ear-shape-pointed'))
 
 ref = base + .5 * (M['F'] + M['M'])      # the in-between body garments are measured on
 RJ = J @ ref
 jt = {b: RJ[i] for i, b in enumerate(bones)}
 
-# ---------- which skin is kept. Everything the built-in underwear covers is removed.
+# ---------- which skin is always drawn. What the built-in underwear covers goes in 'gap', drawn only for the bare body.
 gi = {n: i for i, n in enumerate(names)}
 body = F[G == gi['body']]; bodyT = FT[G == gi['body']]
 arm = W[:, [i for i, b in enumerate(bones) if b.split('_')[0] in ('upperarm', 'lowerarm', 'hand', 'index', 'middle', 'ring', 'pinky', 'thumb')]].sum(1)
@@ -132,6 +156,7 @@ y = ref[:, 1]; m = .1
 torso = arm < .25
 hid = torso & (((y < LAND['chestTop'] - m) & (y > LAND['chestBottom'] + m)) | ((y < LAND['pantTop'] - m) & ((y - (LAND['crotch'] - .12) - (np.abs(ref[:, 0]) - .28) * 1.15) * .7 > .12)))
 keep = ~hid[body].all(1)
+gap, gapT = body[~keep], bodyT[~keep]
 body, bodyT = body[keep], bodyT[keep]
 
 # ---------- packing
@@ -157,6 +182,7 @@ def mesh(name, fv, ft, tx):
 put('base', base, 'q16'); put('ref', ref, 'q16')
 put('skinI', top, 'u8'); put('skinW', tw, 'q16')
 mesh('body', body, bodyT, T)
+mesh('gap', gap, gapT, T)
 put('tights', F[G == gi['helper-tights']], 'u16')
 morphs = []
 for k, d in M.items():
@@ -213,7 +239,7 @@ for s in ('shoes01', 'shoes02', 'shoes03'):
     prox[s] = proxy(s, 'clothes/' + s, s)
     tex(f'clothes/{s}/{s}_diffuse.png', s, 512)
 
-# ---------- skin: detail relative to the average tone; texels of removed skin are blanked
+# ---------- skin: detail relative to the average tone; texels of the gap are left plain
 def skin(src, dst, S=2048):
     if os.path.exists(f'{OUT}/tex/{dst}.webp'): return
     im = Image.open(f'{D}skins/textures/{src}.png').convert('RGB').resize((S, S), Image.LANCZOS)
@@ -233,6 +259,14 @@ def skin(src, dst, S=2048):
     m3 = k[..., None].astype(float); low = blur(a * m3) / np.maximum(blur(m3), 1e-3)
     a = a / (np.maximum(low, 1) / mean) ** .85
     r = np.clip(a / mean * 170, 0, 255); r[~k] = 170
+    def area(quads):
+        g = Image.new('L', (S, S)); d = ImageDraw.Draw(g)
+        for q in quads: d.polygon([(T[i, 0] * S, (1 - T[i, 1]) * S) for i in q], fill=255)
+        return np.asarray(g) > 0
+    r = even_skin(r, area(bodyT), area(gapT))
+    vert = np.zeros(len(T), int); allF, allT = np.concatenate([body, gap]), np.concatenate([bodyT, gapT]); vert[allT.ravel()] = allF.ravel()
+    face = (base[vert, 1] > 6.6) & (base[vert, 2] > 0)
+    r = close_seams(r, np.stack([T[:, 0] * S, (1 - T[:, 1]) * S], 1), tris(allT), vert, face)
     Image.fromarray(r.astype('uint8')).save(f'{OUT}/tex/{dst}.webp', quality=84, method=6)
 skin('young_lightskinned_female_diffuse', 'skinF')
 skin('young_lightskinned_male_diffuse', 'skinM')
