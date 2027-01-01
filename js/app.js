@@ -1,5 +1,5 @@
 // Szafa: the room, the wardrobe and the avatar mirror. The sewing table lives in editor.js.
-import { Doll, THREE, lightRoom, makeRenderer, HAIR_COLORS } from './stage.js';
+import { Doll, THREE, lightRoom, makeRenderer, texturesReady, HAIR_COLORS } from './stage.js';
 import { HAIR_GROUPS, HAIRS, BEARD_STYLES } from './styles.js';
 import { POSES, FACE_SHAPES, BUILD, MUSCLE } from './body.js';
 import { CUTS } from './cuts.js';
@@ -30,26 +30,37 @@ export function slider(label, value, on, { min = -1, max = 1, step = .02, show }
 }
 
 // ---------------------------------------------------------------- state
-const KEY = 'szafa.v1';
-const START = () => ({ av: { gender: 0, height: 168, build: 0, muscle: .2, shape: 'oval', face: {}, skin: '#c98d68', hair: 'long01', hairColor: '#35221a', brows: 'eyebrow010', eyes: 'brown', mood: 'smile' }, worn: SETS[0].items.map(id => structuredClone(ITEM.get(id))), mine: [], pose: 'relaxed', tuck: null, toured: false, cat: 'Costumes' });
-let state = START();
-const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.av && Array.isArray(s.worn)) return s; } catch { } return null; };
+const KEY = 'szafa.v2', OLD_KEY = 'szafa.v1'; // v1 held a single avatar; it is read once and left alone
+const newId = () => 'av-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// Each avatar (a "person" here) has a name, a body and its own outfit. `at` is the time of the last change, 0 if untouched.
+const person = (name = 'My avatar', id = newId()) => ({ id, name, at: 0, av: { gender: 0, height: 168, build: 0, muscle: .2, shape: 'oval', face: {}, skin: '#c98d68', hair: 'long01', hairColor: '#35221a', brows: 'eyebrow010', eyes: 'brown', mood: 'smile' }, worn: SETS[0].items.map(id => structuredClone(ITEM.get(id))), pose: 'relaxed', tuck: null });
+/** Fills gaps, and leaves out clothes this version cannot sew. */
+const whole = p => { const d = person(); return { ...d, ...p, name: typeof p.name === 'string' && p.name ? p.name : d.name, av: { ...d.av, mood: null, ...p.av }, worn: Array.isArray(p.worn) ? p.worn.filter(w => w && CUTS[w.cut]) : d.worn, pose: POSES[p.pose] ? p.pose : 'relaxed', tuck: p.tuck ?? null }; };
+/** state.av, worn, pose and tuck always mean those of the avatar in the room. */
+function makeState(s) {
+  s = { people: [], who: null, mine: [], ats: {}, gone: {}, toured: false, cat: 'Costumes', ...s }; if (!s.people.length) s.people = [person()]; if (!s.people.some(p => p.id === s.who)) s.who = s.people[0].id;
+  for (const k of ['av', 'worn', 'pose', 'tuck']) Object.defineProperty(s, k, { get: () => cur()[k], set: v => { cur()[k] = v; } }); return s;
+}
+const cur = () => state.people.find(p => p.id === state.who) || state.people[0];
+let state = makeState();
+/** Data saved before there were several avatars. */
+function upgrade(s) {
+  const { av, worn, pose, tuck, avAt, lookAt, ats, ...rest } = s, at = Math.max(avAt ?? 1, lookAt ?? 1);
+  return { ...rest, mine: s.mine || [], ats: ats || Object.fromEntries((s.mine || []).map((d, i, l) => [d.id, l.length - i])), people: [{ id: link ? 'first' : newId(), name: 'My avatar', at, av, worn, pose, tuck }] }; // 'first' is the one in an older shared file
+}
+const load = () => { for (const k of [KEY, OLD_KEY]) try { const s = JSON.parse(localStorage.getItem(k)); if (Array.isArray(s?.people) && s.people.length) return s; if (s?.av && Array.isArray(s.worn)) return upgrade(s); } catch { } return null; };
 let saveFails = false;
 function save() { stamp(); store(); }
 function store() { try { localStorage.setItem(KEY, JSON.stringify(state)); saveFails = false; } catch { if (!saveFails) toast('This browser is not letting me save. Your clothes will be gone when you close the page.'); saveFails = true; } }
 
-// When something last changed: avAt and lookAt for the avatar and the outfit, ats for designs, gone for thrown-away ones.
-// Sync keeps the later change. 0 means never touched, so a new device does not overwrite anything.
-let seenAv = '', seenLook = '';
-const bare = d => { const { draft, ...rest } = d; return rest; }, lookOf = () => ({ worn: state.worn.map(bare), pose: state.pose, tuck: state.tuck });
+// Times of changes: `at` for each avatar, ats for designs, gone for thrown-away ones. Sync keeps the later change.
+let seen = '';
+const bare = d => { const { draft, ...rest } = d; return rest; }, valueOf = p => ({ name: p.name, av: p.av, worn: p.worn.map(bare), pose: p.pose, tuck: p.tuck });
 const after = t => Math.max(Date.now(), (t || 0) + 1);
-function remember() { seenAv = JSON.stringify(state.av); seenLook = JSON.stringify(lookOf()); }
-function stamp() {
-  const av = JSON.stringify(state.av), look = JSON.stringify(lookOf()); let changed = false;
-  if (av !== seenAv) { seenAv = av; state.avAt = after(state.avAt); changed = true; }
-  if (look !== seenLook) { seenLook = look; state.lookAt = after(state.lookAt); changed = true; }
-  if (changed) scheduleSync();
-}
+function remember() { seen = JSON.stringify(valueOf(cur())); }
+function stamp() { const was = seen; remember(); if (seen !== was) { cur().at = after(cur().at); scheduleSync(); } }
+/** A design changed or went away: the same for the avatars who are not in the room. */
+function others(id, fn) { for (const p of state.people) if (p !== cur() && p.worn.some(w => w.id === id)) { p.worn = fn(p.worn); p.at = after(p.at); } }
 
 let toastT;
 export function toast(text, action, fn) {
@@ -183,7 +194,7 @@ function drawWorn() {
 function drawShelf(top) {
   const box = $('#shelf'); if (!box) return; const on = id => state.worn.some(w => w.id === id), again = () => { drawWorn(); for (const b of box.querySelectorAll('.item[data-id]')) b.setAttribute('aria-pressed', on(b.dataset.id)); };
   const one = d => card(d.id, d.name, sprite(d.id), on(d.id), () => { wear(d); again(); }), set = s => card(s.id, s.name, sprite(s.id), false, () => { wearSet(s); again(); });
-  const own = d => card(d.id, d.name, mineSprite(d), on(d.id), () => { wear(d); again(); }, h('div', { class: 'own' }, h('button', { 'aria-label': 'Change ' + d.name, title: 'Change', onclick: () => studio.open(d), html: icon.edit }), h('button', { 'aria-label': 'Throw away ' + d.name, title: 'Throw away', onclick: () => ask(`Throw away “${d.name}”?`, 'Throw away', () => { state.mine = state.mine.filter(m => m.id !== d.id); state.gone[d.id] = after(state.ats[d.id]); delete state.ats[d.id]; scheduleSync(); state.worn = state.worn.filter(m => m.id !== d.id); refresh(); drawWorn(); drawShelf(); }), html: icon.trash })));
+  const own = d => card(d.id, d.name, mineSprite(d), on(d.id), () => { wear(d); again(); }, h('div', { class: 'own' }, h('button', { 'aria-label': 'Change ' + d.name, title: 'Change', onclick: () => studio.open(d), html: icon.edit }), h('button', { 'aria-label': 'Throw away ' + d.name, title: 'Throw away', onclick: () => ask(`Throw away “${d.name}”?`, 'Throw away', () => { state.mine = state.mine.filter(m => m.id !== d.id); state.gone[d.id] = after(state.ats[d.id]); delete state.ats[d.id]; scheduleSync(); state.worn = state.worn.filter(m => m.id !== d.id); others(d.id, l => l.filter(w => w.id !== d.id)); refresh(); drawWorn(); drawShelf(); }), html: icon.trash })));
   let out = [], more = false;
   if (query) { const q = query.toLowerCase().split(/\s+/), ok = (...t) => { const s = t.join(' ').toLowerCase(); return q.every(w => s.includes(w)); }; const a = [...state.mine.filter(d => ok(d.name, 'my designs')).map(own), ...SETS.filter(s => ok(s.name, s.tags)).map(set), ...ITEMS.filter(i => ok(i.name, i.cat, i.cut)).map(one)]; more = a.length > limit; out = a.slice(0, limit); if (!a.length) out = [h('p', { class: 'hint wide' }, `Nothing called “${query}”. You could make it at the sewing table.`)]; }
   else if (state.cat === 'mine') out = [h('div', { class: 'card-wrap' }, h('button', { class: 'item new', onclick: () => studio.open() }, h('i', { html: icon.plus }), h('span', {}, 'Design something'))), ...state.mine.map(own)];
@@ -203,13 +214,42 @@ const FEATURES = {
 };
 const PARTS = [['shoulders', 'Shoulders'], ['breasts', 'Breasts'], ['waist', 'Waist'], ['hips', 'Hips'], ['buttocks', 'Buttocks']];
 const MOODS = [[null, 'Calm'], ['smile', 'Smiling'], ['happy', 'Happy'], ['surprised', 'Surprised'], ['sad', 'Sad'], ['serious', 'Serious']];
-let avTab = 'Body';
+const ALL = 'My avatars'; let avTab = ALL;
+// Little portraits, taken with the room's own camera so that weak devices need no second 3D picture.
+const faces = new Map(); let sitter, sitting = 0;
+function portrait() {
+  const c = h('canvas', { width: 168, height: 208 }), y = sitter.body.J.head[1], tall = 7.4, k = Math.max(1, 168 / 208 * canvas.height / canvas.width), eye = cam.clone(), d = tall * k / 2 / Math.tan(eye.fov * Math.PI / 360); // k: fits a very narrow view
+  eye.position.set(0, y - .6, d); eye.lookAt(0, y - .6, 0); scene.add(sitter.group); doll.group.visible = false; sitter.group.rotation.y = -.3; R.render(scene, eye);
+  const H = canvas.height / k, W = H * 168 / 208; c.getContext('2d').drawImage(canvas, (canvas.width - W) / 2, (canvas.height - H) / 2, W, H, 0, 0, 168, 208);
+  scene.remove(sitter.group); doll.group.visible = true; if (!pendingBuild) R.render(scene, cam); dirty = true; return c.toDataURL('image/webp', .8);
+}
+async function takePortraits(box) { // one at a time, so the page stays awake
+  const turn = ++sitting;
+  for (const p of [...state.people]) {
+    const old = faces.get(p.id); if (old?.at === p.at) continue; await new Promise(r => setTimeout(r, 60)); if (turn !== sitting || !box.isConnected) return;
+    try { sitter ||= new Doll({ texSize: 256 }); sitter.build(p.av, p.worn, { pose: 'relaxed', tuck: p.tuck }); await texturesReady(); if (turn !== sitting || !box.isConnected) return; const url = portrait(); faces.set(p.id, { at: p.at, url }); const i = box.querySelector(`[data-id="${p.id}"] i`); if (i) i.style.backgroundImage = `url(${url})`; } catch (e) { console.warn('portrait', e); }
+  }
+  sitter?.clear();
+}
+function meet(p) { save(); state.who = p.id; remember(); refresh(); }
+const freeName = () => { let n = state.people.length + 1; while (state.people.some(p => p.name === `Avatar ${n}`)) n++; return `Avatar ${n}`; };
+function addPerson(p, text) { p.at = after(0); save(); state.people.push(p); meet(p); scheduleSync(); drawAvatar(); toast(text); }
+function peopleTab() {
+  const me = cur(), one = p => h('div', { class: 'card-wrap' }, h('button', { class: 'item', 'aria-pressed': p === cur(), 'data-id': p.id, onclick: () => { if (p === cur()) return; meet(p); drawAvatar(); toast(`${p.name} is in the room.`); } }, h('i', { style: { backgroundImage: faces.has(p.id) ? `url(${faces.get(p.id).url})` : 'none', backgroundSize: 'contain' } }), h('span', {}, p.name)),
+    state.people.length > 1 && h('div', { class: 'own' }, h('button', { 'aria-label': 'Remove ' + p.name, title: 'Remove', html: icon.trash, onclick: () => ask(`Remove ${p.name} and their outfit? Your designs stay.`, 'Remove', () => { save(); state.people = state.people.filter(q => q.id !== p.id); state.gone[p.id] = after(p.at); faces.delete(p.id); if (state.who === p.id) state.who = state.people[0].id; remember(); scheduleSync(); refresh(); drawAvatar(); toast(`${p.name} is gone.`); }) })));
+  const grid = h('div', { class: 'people' }, h('div', { class: 'card-wrap' }, h('button', { class: 'item new', id: 'new-avatar', onclick: () => addPerson(person(freeName()), 'Say hello to someone new.') }, h('i', { html: icon.plus }), h('span', {}, 'New avatar'))), state.people.map(one));
+  const name = h('input', { type: 'text', id: 'avatar-name', maxlength: 30, value: me.name, autocomplete: 'off', oninput: () => { me.name = name.value.trim() || 'My avatar'; save(); const t = grid.querySelector(`[data-id="${me.id}"] span`); if (t) t.textContent = me.name; } });
+  takePortraits(grid);
+  return [h('p', { class: 'hint' }, 'Tap one to bring them into the room. Each has their own outfit, and they all share your designs.'), grid, h('label', { class: 'named' }, h('span', {}, 'Name'), name),
+    h('button', { class: 'btn', id: 'copy-avatar', onclick: () => addPerson({ ...structuredClone(me), id: newId(), name: freeName() }, `A copy of ${me.name}. Change anything you like.`) }, 'Make a copy')];
+}
 function drawAvatar() {
-  const a = state.av, set = (k, v) => { a[k] = v; refresh(); }, tabs = ['Body', 'Skin', 'Hair', 'Facial hair', 'Face shape', 'Features'], body = h('div', { class: 'form' });
+  const a = state.av, set = (k, v) => { a[k] = v; refresh(); }, tabs = [ALL, 'Body', 'Skin', 'Hair', 'Facial hair', 'Face shape', 'Features'], body = h('div', { class: 'form' });
   const sheetPic = (name, n, i, rows = Math.ceil(n / COLS)) => ({ backgroundImage: `url(assets/thumbs/${name}.webp)`, backgroundSize: `${COLS * 100}% ${rows * 100}%`, backgroundPosition: `${i % COLS / (COLS - 1) * 100}% ${rows > 1 ? (i / COLS | 0) / (rows - 1) * 100 : 0}%` });
   const field = (t, ...k) => h('section', { class: 'group' }, h('h2', {}, t), ...k), pics = (L, cur, name, fn, all = L) => h('div', { class: 'pics' }, L.map(([k, n]) => h('button', { class: 'item', 'aria-pressed': k === (cur || null), onclick: e => { for (const b of body.querySelectorAll('.pics > .item')) b.setAttribute('aria-pressed', b === e.currentTarget); fn(k); } }, h('i', { style: sheetPic(name, all.length, all.findIndex(x => x[0] === k)) }), h('span', {}, n))));
   const fill = () => {
-    frame = avTab === 'Body' ? null : 'face'; zoom = 1; if (frame) yawTo = avTab === 'Hair' ? -.5 : -.12; pendingBuild = true; let k = [];
+    frame = avTab === 'Body' || avTab === ALL ? null : 'face'; zoom = 1; if (frame) yawTo = avTab === 'Hair' ? -.5 : -.12; pendingBuild = true; let k = [];
+    if (avTab === ALL) k = peopleTab();
     if (avTab === 'Body') { const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Gender' }, [['Female', 0], ['In between', .5], ['Male', 1]].map(([n, v]) => h('button', { 'aria-pressed': Math.abs(a.gender - v) < .01, onclick: e => { set('gender', v); flat(); g.querySelector('input').value = v; for (const b of seg.children) b.setAttribute('aria-pressed', b === e.target); } }, n))), g = slider('Fine-tune', a.gender, v => { set('gender', v); flat(); for (const b of seg.children) b.setAttribute('aria-pressed', false); }, { min: 0, max: 1 });
       const wear = h('div', { class: 'seg', role: 'group', 'aria-label': 'Underwear' }, [['Off', false], ['On', true]].map(([n, v]) => h('button', { 'aria-pressed': !!state.undies === v, onclick: e => { state.undies = v; refresh(); for (const b of wear.children) b.setAttribute('aria-pressed', b === e.target); } }, n)));
       const figure = Object.fromEntries(PARTS.map(([p, n]) => [p, slider(n, a.figure?.[p] || 0, v => set('figure', { ...a.figure, [p]: v }))]));
@@ -227,7 +267,7 @@ function drawAvatar() {
     body.replaceChildren(...k); body.scrollTop = 0;
   };
   const bar = h('div', { class: 'chips', role: 'group', 'aria-label': 'What to change' }, tabs.map(t => h('button', { class: 'chip', 'aria-pressed': t === avTab, onclick: e => { avTab = t; for (const b of bar.children) b.setAttribute('aria-pressed', b === e.target); fill(); } }, t)));
-  panel.replaceChildren(head('Your avatar', h('button', { class: 'btn small', onclick: () => { const r = (l, v) => l[Math.random() * l.length | 0], old = structuredClone(a); Object.assign(a, { gender: r([0, 0, 1, 1, .5]), height: 155 + Math.random() * 32 | 0, build: +(Math.random() * 2 - .8).toFixed(2), muscle: +(Math.random() * 1.3 - .4).toFixed(2), figure: Object.fromEntries(PARTS.map(([p]) => [p, +(Math.random() * 1.2 - .6).toFixed(2)])), shape: r(FACE_SHAPES), skin: r(Object.values(SKINS).slice(0, 11)), hair: r(HAIRS)[0], hairColor: r(Object.values(HAIR_COLORS)), browColor: null, beard: null, beardColor: null, eyes: r(Object.values(EYES))[0], brows: 'eyebrow' + String(1 + Math.random() * 12 | 0).padStart(3, '0'), face: Object.fromEntries(Object.values(FEATURES).flat().filter(f => f[0] !== 'earPoint').map(f => [f[0], +(Math.random() * 1.1 - .55).toFixed(2)])) }); if (a.gender > .4 && Math.random() < .5) a.beard = r(BEARD_STYLES)[0]; refresh(); drawAvatar(); toast('Here is someone new.', 'Undo', () => { state.av = old; refresh(); drawAvatar(); }); } }, 'Random')), bar, body); fill();
+  panel.replaceChildren(head(state.people.length > 1 ? cur().name : 'Your avatar', h('button', { class: 'btn small', onclick: () => { const r = (l, v) => l[Math.random() * l.length | 0], old = structuredClone(a); Object.assign(a, { gender: r([0, 0, 1, 1, .5]), height: 155 + Math.random() * 32 | 0, build: +(Math.random() * 2 - .8).toFixed(2), muscle: +(Math.random() * 1.3 - .4).toFixed(2), figure: Object.fromEntries(PARTS.map(([p]) => [p, +(Math.random() * 1.2 - .6).toFixed(2)])), shape: r(FACE_SHAPES), skin: r(Object.values(SKINS).slice(0, 11)), hair: r(HAIRS)[0], hairColor: r(Object.values(HAIR_COLORS)), browColor: null, beard: null, beardColor: null, eyes: r(Object.values(EYES))[0], brows: 'eyebrow' + String(1 + Math.random() * 12 | 0).padStart(3, '0'), face: Object.fromEntries(Object.values(FEATURES).flat().filter(f => f[0] !== 'earPoint').map(f => [f[0], +(Math.random() * 1.1 - .55).toFixed(2)])) }); if (a.gender > .4 && Math.random() < .5) a.beard = r(BEARD_STYLES)[0]; refresh(); drawAvatar(); toast('A whole new look.', 'Undo', () => { state.av = old; refresh(); drawAvatar(); }); } }, 'Random')), bar, body); fill(); bar.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 // ---------------------------------------------------------------- sync with GitHub
@@ -239,16 +279,16 @@ const keepLink = () => { try { link ? localStorage.setItem(SYNC_KEY, JSON.string
 const remoteFor = c => gitHubRemote({ repo: c.repo, token: c.token, path: syncPath(c.person) });
 function scheduleSync(ms = SYNC_DELAY) { if (!link) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
 function localDoc() {
-  const d = { ...emptyDoc(), designs: state.mine.map(m => ({ id: m.id, at: state.ats[m.id] || 1, design: m })), gone: { ...state.gone } };
-  if (state.avAt) d.avatar = { at: state.avAt, value: state.av }; if (state.lookAt) d.look = { at: state.lookAt, value: lookOf() }; return structuredClone(d);
+  const d = { ...emptyDoc(), designs: state.mine.map(m => ({ id: m.id, at: state.ats[m.id] || 1, design: m })), people: state.people.filter(p => p.at).map(p => ({ id: p.id, at: p.at, value: valueOf(p) })), gone: { ...state.gone } }; return structuredClone(d);
 }
 function applyDoc(d) { // clothes from a newer version that this one cannot sew stay in the file, unseen
-  const mine = d.designs.filter(x => CUTS[x.design.cut]), mode = app.dataset.mode, ids = l => JSON.stringify(l.map(m => [m.id, state.ats[m.id]])), was = ids(state.mine), av = d.avatar && d.avatar.at !== state.avAt, look = d.look && d.look.at !== state.lookAt;
+  const mine = d.designs.filter(x => CUTS[x.design.cut]), mode = app.dataset.mode, ids = l => JSON.stringify(l.map(m => [m.id, state.ats[m.id]])), was = ids(state.mine), me = cur(), met = state.people.map(p => p.id + p.at).join();
   state.ats = Object.fromEntries(mine.map(x => [x.id, x.at])); state.mine = mine.map(x => x.design); state.gone = d.gone; const shelf = was !== ids(state.mine);
-  if (av) { state.av = { ...START().av, ...d.avatar.value }; state.avAt = d.avatar.at; }
-  if (look) { const v = d.look.value; state.worn = v.worn.filter(w => w && CUTS[w.cut]); state.pose = POSES[v.pose] ? v.pose : 'relaxed'; state.tuck = v.tuck ?? null; state.lookAt = d.look.at; }
-  remember(); store(); if (av || look) pendingBuild = true;
-  if (mode === 'home' && look) drawDock(); if (mode === 'avatar' && av) drawAvatar(); if (mode === 'wardrobe' && (look || shelf)) { drawWorn(); drawShelf(); }
+  // Unchanged avatars keep their object, because open controls hold on to it. One nobody has touched gives way to real ones.
+  const now = d.people.map(x => state.people.find(p => p.id === x.id && p.at === x.at) || whole({ ...x.value, id: x.id, at: x.at }));
+  state.people = now.length ? now : me.at ? [person()] : [me]; if (!state.people.some(p => p.id === state.who)) state.who = state.people[0].id;
+  const moved = cur() !== me; remember(); store(); if (moved) pendingBuild = true;
+  if (mode === 'home' && moved) drawDock(); if (mode === 'avatar' && (moved || (avTab === ALL && met !== state.people.map(p => p.id + p.at).join()))) drawAvatar(); if (mode === 'wardrobe' && (moved || shelf)) { drawWorn(); drawShelf(); }
 }
 async function syncNow() {
   const c = link; if (!c) return; if (syncing) { syncAgain = true; return; }
@@ -279,7 +319,7 @@ function drawSync() {
       btn.disabled = true; btn.textContent = 'Connecting…'; err.replaceChildren();
       try { await remoteFor(c).checkRepo(); if (!form.isConnected) return; link = c; keepLink(); drawSync(); await syncNow(); } catch (x) { btn.disabled = false; btn.textContent = 'Connect'; err.replaceChildren(say(x?.kind ?? 'bad')); }
     } }, from && h('p', { class: 'hint' }, 'Filled in from another of your apps on this device. Check the name.'), inp('sync-repo', 'Repository', { value: from?.repo || SYNC_REPO }), inp('sync-person', 'Name', { value: from?.person || '', placeholder: 'e.g. Ola' }), inp('sync-token', 'Token', { type: 'password', value: from?.token || '', placeholder: 'github_pat_…' }), err, btn);
-    body = [h('p', {}, 'Keep your designs, avatar and outfit in a private GitHub repository, and every device connected with the same name will have them.'),
+    body = [h('p', {}, 'Keep your designs, avatars and outfits in a private GitHub repository, and every device connected with the same name will have them.'),
       h('ol', {}, h('li', {}, 'Use your private repository, or ', a('https://github.com/new?name=app-data&visibility=private', 'make one'), '.'), h('li', {}, a('https://github.com/settings/personal-access-tokens/new?name=Szafa&description=Szafa+sync&expires_in=366&contents=write', 'Make a token'), ' for only that repository, with Contents: Read and write. One from your other apps works too.'), h('li', {}, 'Fill this in. Each person needs their own name, because everything on this device joins that person’s wardrobe.')), form];
   }
   panel.replaceChildren(head('Sync'), h('div', { class: 'form sync' }, body));
@@ -290,7 +330,7 @@ window.addEventListener('online', () => syncNow());
 // ---------------------------------------------------------------- Pins explains
 const TOUR = [
   { h: 'Hello, I’m Pins!', p: 'I’m a hedgehog and a tailor. I never lose my pins. This is Szafa: you dress someone up, and you make the clothes yourself.', next: 'Show me around' },
-  { at: 'go-avatar', h: 'This is your avatar', p: 'Tap the mirror to change them: hair, face shape, skin colour, gender and height.', next: 'Next' },
+  { at: 'go-avatar', h: 'This is your avatar', p: 'Tap the mirror to change them: hair, face shape, skin colour, gender and height. You can keep as many avatars as you like.', next: 'Next' },
   { at: 'go-wardrobe', h: 'This is the wardrobe', p: `${ITEMS.length} pieces to try on, and ${SETS.length} ready outfits and costumes. Tap one to put it on, tap again to take it off.`, next: 'Next' },
   { at: 'go-editor', h: 'This is the sewing table', p: 'Pick a garment, then paint it, draw on it, add patterns, stickers or words. When you’re done I sew it up neatly and hang it in your wardrobe.', next: 'Next' },
   { h: 'Off you go!', p: 'Drag your avatar to turn them round, and scroll or pinch to look closer. Tap my face if you want to hear this again.', next: 'Start' },
@@ -307,19 +347,17 @@ function endTour() { $('#tour').hidden = true; delete app.dataset.tour; for (con
 const studio = new Studio($('#studio'), {
   show, repaint: d => { const ok = doll.repaint(d); dirty = true; return ok; }, part: d => doll.parts?.[d.id], build: () => { pendingBuild = false; rebuild(); }, turn: a => yawTo = a, enter: () => go('studio'), leave: to => { go(to || 'home'); },
   async thumbURL(d) { try { return await thumbURL(d); } catch (e) { console.warn(e); rebuild(); R.render(scene, cam); return canvas.toDataURL('image/webp', .6); } }, // no room for a second 3D picture: use the big one
-  save(d, put) { state.mine = [d, ...state.mine.filter(m => m.id !== d.id)]; state.ats[d.id] = after(Math.max(state.ats[d.id] || 0, state.gone[d.id] || 0)); delete state.gone[d.id]; scheduleSync(); if (put) state.worn = putOn(state.worn.filter(w => w.id !== d.id), d); else state.worn = state.worn.map(w => w.id === d.id ? structuredClone(d) : w); state.cat = 'mine'; query = ''; save(); },
+  save(d, put) { state.mine = [d, ...state.mine.filter(m => m.id !== d.id)]; state.ats[d.id] = after(Math.max(state.ats[d.id] || 0, state.gone[d.id] || 0)); delete state.gone[d.id]; others(d.id, l => l.map(w => w.id === d.id ? structuredClone(d) : w)); scheduleSync(); if (put) state.worn = putOn(state.worn.filter(w => w.id !== d.id), d); else state.worn = state.worn.map(w => w.id === d.id ? structuredClone(d) : w); state.cat = 'mine'; query = ''; save(); },
   count: () => state.mine.length,
 });
 async function start(kept) {
-  const old = kept?.av ? kept : load(); state = { ...START(), ...(old || {}) }; state.worn = state.worn.filter(d => CUTS[d.cut]);
-  state.gone ||= {}; if (!state.ats) { state.ats = {}; state.mine.forEach((d, i) => state.ats[d.id] = state.mine.length - i); state.avAt = state.lookAt = old ? 1 : 0; } // saved before sync existed
-  remember();
+  state = makeState(kept?.people ? kept : kept?.av ? upgrade(kept) : load()); state.people = state.people.map(whole); remember();
   for (const [id, art] of [['go-wardrobe', wardrobe], ['go-avatar', mirror], ['go-editor', table]]) $(`#${id} .art`).innerHTML = art();
-  $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => go('avatar'); $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
+  $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => { avTab = ALL; go('avatar'); }; $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
   const room = on => { for (const q of ['#places', '#sync', '#help']) $(q).inert = !on; }; room(false); // nothing to open until the avatar is there
   R = await openGraphics(); if (!R) return trouble('This device isn’t letting Szafa use 3D graphics right now. Close other apps, restart the device and try again. Updating Chrome can help too.', why);
   try { initStage(); go('home'); room(true); } catch (e) { console.error(e); return trouble('Something went wrong while setting up the room.', e.message); }
-  syncNow(); if (!kept?.av) tour(); // Pins is always the first thing you see
+  syncNow(); if (!kept) tour(); // Pins is always the first thing you see
   document.fonts?.load('20px "Permanent Marker"').then(() => 0);
   Promise.all(['900 20px "Archivo Black"', '700 20px Fredoka', '700 20px Pacifico', '400 20px "Permanent Marker"'].map(f => document.fonts.load(f, 'aZż'))).then(() => pendingBuild = true, () => 0);
 }
