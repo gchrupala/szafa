@@ -30,7 +30,7 @@ export function slider(label, value, on, { min = -1, max = 1, step = .02, show }
 
 // ---------------------------------------------------------------- state
 const KEY = 'szafa.v1';
-const START = () => ({ av: { gender: 0, height: 168, build: 0, muscle: .2, shape: 'oval', face: {}, skin: '#c98d68', hair: 'bob02', hairColor: '#35221a', brows: 'eyebrow005', eyes: 'brown' }, worn: SETS[0].items.map(id => structuredClone(ITEM.get(id))), mine: [], pose: 'relaxed', tuck: null, toured: false, cat: 'Costumes' });
+const START = () => ({ av: { gender: 0, height: 168, build: 0, muscle: .2, shape: 'oval', face: {}, skin: '#c98d68', hair: 'long01', hairColor: '#35221a', brows: 'eyebrow010', eyes: 'brown', mood: 'smile' }, worn: SETS[0].items.map(id => structuredClone(ITEM.get(id))), mine: [], pose: 'relaxed', tuck: null, toured: false, cat: 'Costumes' });
 let state = START();
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.av && Array.isArray(s.worn)) return s; } catch { } return null; };
 let saveFails = false;
@@ -88,10 +88,10 @@ function initStage() {
   new ResizeObserver(size).observe(view); size(); window.addEventListener('tex', () => dirty = true); requestAnimationFrame(tick);
 }
 function size() { const r = view.getBoundingClientRect(); if (!r.width || !r.height) return; R.setPixelRatio(Math.min(lite ? 1 : 2, devicePixelRatio || 1)); R.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; dirty = true; }
-const ease = { y0: null };
+const ease = { y0: null }; // c: 0 keeps the floor in place on narrow screens, 1 keeps the middle
 function shot() { // what the camera should frame, in decimetres, and the padding around it in pixels
   const r = view.getBoundingClientRect(), J = doll.body?.J, top = doll.top || 18, head = J ? J.head[1] : 15;
-  const m = frame || app.dataset.mode; if (m === 'face') return { y0: head - 1.5, y1: head + 2.55, t: 10, b: 10, r };
+  const m = frame || app.dataset.mode; if (m === 'face') return { y0: head - 1.5, y1: head + 2.55, t: 10, b: 10, c: 1, r };
   if (m === 'home') return { y0: -.25, y1: Math.max(top, 17.4) + .2, t: r.height * .05, b: innerWidth < 760 ? 148 : Math.max(96, r.height * .11), r };
   if (m === 'studio' && doll.wear) { const [a, b] = doll.wear, k = Math.max(0, 5 - (b - a)) / 2; return { y0: a - k - .4, y1: b + k + .4, t: 14, b: 14, r }; } // look at the garment itself
   return { y0: -.3, y1: top + .2, t: 14, b: 14, r };
@@ -101,21 +101,23 @@ function tick() {
   if (pendingBuild) { pendingBuild = false; rebuild(); }
   if (Math.abs(yawTo - yaw) > .002) { yaw += (yawTo - yaw) * (calm.matches ? 1 : .2); dirty = true; }
   const s = shot(), k = ease.y0 == null || calm.matches ? 1 : .22; if (!s.r.width) return;
-  for (const q of ['y0', 'y1', 't', 'b']) { const v = ease[q] ?? s[q]; ease[q] = v + (s[q] - v) * k; if (Math.abs(ease[q] - v) > .002) dirty = true; }
+  s.c ??= 0; for (const q of ['y0', 'y1', 't', 'b', 'c']) { const v = ease[q] ?? s[q]; ease[q] = v + (s[q] - v) * k; if (Math.abs(ease[q] - v) > .002) dirty = true; }
   if (!dirty) return; dirty = false;
   const H = s.r.height, p = Math.max(5, H - ease.t - ease.b) / (ease.y1 - ease.y0), wide = frame === 'face' ? 4.4 : app.dataset.mode === 'studio' ? 7 : app.dataset.mode === 'home' ? 11.5 : 8.6, pp = Math.min(p, s.r.width / wide) * zoom;
-  const mid = ease.y0 + (ease.y1 - ease.y0) * focus, base = ease.y0 + (H / 2 - ease.b) / (pp / zoom), cy = base + (mid - base) * Math.min(1, (zoom - 1) * 1.6), d = H / pp / 2 / Math.tan(cam.fov * Math.PI / 360);
+  const mid = ease.y0 + (ease.y1 - ease.y0) * focus, low = ease.y0 + (H / 2 - ease.b) / (pp / zoom), base = low + ((ease.y0 + ease.y1) / 2 - low) * ease.c, cy = base + (mid - base) * Math.min(1, (zoom - 1) * 1.6), d = H / pp / 2 / Math.tan(cam.fov * Math.PI / 360);
   cam.position.set(0, cy + d * .045, d); cam.lookAt(0, cy, 0); cam.updateProjectionMatrix(); doll.group.rotation.y = yaw; R.render(scene, cam);
 }
 let pendingBuild = false;
 const HIDES = new Set(['head', 'face', 'mask', 'ears', 'back']); // nothing may cover the face while it is being edited
 const undressed = () => app.dataset.mode === 'avatar' && avTab === 'Body'; // body shape is judged without clothes
 const outfit = () => showing || (undressed() ? [] : frame === 'face' ? state.worn.filter(d => !HIDES.has(CUTS[d.cut].slot)) : state.worn);
+const FRINGES = new Set(['short03', 'bob01', 'bob02', 'braid01']); // these hang over an eye
+const pinned = () => frame === 'face' && (avTab === 'Features' || avTab === 'Face shape') && FRINGES.has(state.av.hair);
 /** Show other clothes than the worn ones (the studio does this); null goes back. */
 function show(list) { showing = list; pendingBuild = true; }
 const refresh = () => { pendingBuild = true; save(); };
 function rebuild() {
-  doll.build(state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck, bare: undressed() });
+  doll.build(pinned() ? { ...state.av, hair: 'ponytail01' } : state.av, outfit(), { pose: app.dataset.mode === 'studio' ? 'show' : frame === 'face' ? 'relaxed' : state.pose, tuck: state.tuck, bare: undressed() });
   const b = new THREE.Box3(), c = new THREE.Box3(); doll.group.rotation.y = 0; doll.group.updateMatrixWorld(true); doll.group.traverse(m => { if (m.isMesh) { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox); if (m.name === 'cloth' || m.name === 'extra') c.union(m.geometry.boundingBox); } }); doll.wear = c.isEmpty() ? null : [c.min.y, c.max.y]; doll.top = b.max.y; dirty = true; $('#loading')?.remove();
 }
 { // drag turns, wheel and pinch zoom
@@ -199,6 +201,7 @@ const FEATURES = {
   Eyes: [['eyeSize', 'Size'], ['eyeSpace', 'Spacing'], ['eyeTilt', 'Tilt'], ['eyeOpen', 'Openness'], ['eyeFold', 'Eyelid fold']], Eyebrows: [['browHeight', 'Height'], ['browAngle', 'Angle']], Nose: [['noseWidth', 'Width'], ['noseLength', 'Length'], ['noseOut', 'Forward'], ['noseBridge', 'Bridge'], ['noseTip', 'Tip'], ['nostrils', 'Nostrils']],
   Mouth: [['mouthWidth', 'Width'], ['upperLip', 'Upper lip'], ['lowerLip', 'Lower lip'], ['mouthHeight', 'Height']], 'Ears and neck': [['earSize', 'Ear size'], ['earOut', 'Ears out'], ['earPoint', 'Elf ears', 0], ['neckWidth', 'Neck width']],
 };
+const MOODS = [[null, 'Calm'], ['smile', 'Smiling'], ['happy', 'Happy'], ['surprised', 'Surprised'], ['sad', 'Sad'], ['serious', 'Serious']];
 let avTab = 'Body';
 function drawAvatar() {
   const a = state.av, set = (k, v) => { a[k] = v; refresh(); }, tabs = ['Body', 'Skin', 'Hair', 'Face shape', 'Features'], body = h('div', { class: 'form' });
@@ -212,7 +215,9 @@ function drawAvatar() {
     if (avTab === 'Hair') k = [field('Style', pics(HAIRS, a.hair, 'hair', v => set('hair', v))), field('Hair colour', swatches(a.hairColor, c => set('hairColor', c), HAIR_COLORS, 'Hair colour')), field('Eyebrow colour', swatches(a.browColor || a.hairColor, c => set('browColor', c), HAIR_COLORS, 'Eyebrow colour'), h('button', { class: 'btn small', onclick: () => { set('browColor', null); drawAvatar(); } }, 'Match my hair'))];
     if (avTab === 'Face shape') k = [field('Shape', pics(FACE_SHAPES.map(s => [s, SHAPES[s]]), a.shape, 'shapes', v => set('shape', v)))];
     if (avTab === 'Features') { const eye = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Eye colour' }, Object.entries(EYES).map(([n, [v, c]]) => h('button', { class: 'sw', style: { '--c': c }, title: n, 'aria-label': n, 'aria-pressed': a.eyes === v, onclick: e => { set('eyes', v); for (const b of eye.children) b.setAttribute('aria-pressed', b === e.currentTarget); } }))); const bn = () => a.brows ? +a.brows.slice(-3) : 0, lab = h('b', {}, `Style ${bn()} of 12`), step = d => { const n = (bn() - 1 + d + 12) % 12 + 1; set('brows', 'eyebrow' + String(n).padStart(3, '0')); lab.textContent = `Style ${n} of 12`; };
-      k = [field('Eye colour', eye), ...Object.entries(FEATURES).map(([t, L]) => field(t, t === 'Eyebrows' && h('div', { class: 'stepper' }, h('button', { class: 'round', 'aria-label': 'Previous eyebrows', onclick: () => step(-1), html: icon.back }), lab, h('button', { class: 'round next', 'aria-label': 'Next eyebrows', onclick: () => step(1), html: icon.back })), ...L.map(([f, n, min]) => slider(n, a.face[f] || 0, v => { a.face = { ...a.face, [f]: v }; refresh(); }, { min: min ?? -1 })))), h('button', { class: 'btn', onclick: () => { a.face = {}; refresh(); fill(); } }, 'Reset features')]; }
+      const mood = h('div', { class: 'chips wrap', role: 'group', 'aria-label': 'Expression' }, MOODS.map(([v, n]) => h('button', { class: 'chip', 'aria-pressed': (a.mood || null) === v, onclick: e => { set('mood', v); for (const b of mood.children) b.setAttribute('aria-pressed', b === e.target); } }, n)));
+      k = [field('Expression', mood), field('Eye colour', eye), ...Object.entries(FEATURES).map(([t, L]) => field(t, t === 'Eyebrows' && h('div', { class: 'stepper' }, h('button', { class: 'round', 'aria-label': 'Previous eyebrows', onclick: () => step(-1), html: icon.back }), lab, h('button', { class: 'round next', 'aria-label': 'Next eyebrows', onclick: () => step(1), html: icon.back })), ...L.map(([f, n, min]) => slider(n, a.face[f] || 0, v => { a.face = { ...a.face, [f]: v }; refresh(); }, { min: min ?? -1 })))), h('button', { class: 'btn', onclick: () => { a.face = {}; refresh(); fill(); } }, 'Reset features')]; }
+    if (pinned()) k.unshift(h('p', {}, 'The hair is pinned back while you work on the face.'));
     body.replaceChildren(...k); body.scrollTop = 0;
   };
   const bar = h('div', { class: 'chips', role: 'group', 'aria-label': 'What to change' }, tabs.map(t => h('button', { class: 'chip', 'aria-pressed': t === avTab, onclick: e => { avTab = t; for (const b of bar.children) b.setAttribute('aria-pressed', b === e.target); fill(); } }, t)));

@@ -61,17 +61,19 @@ function clothMaterial({ fabric = 'cotton', color, mapF, mapB, win, trim, trimW 
     s.vertexShader = VERT + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat=aUv;vInfo=aInfo;vRef=aRef;');
     s.fragmentShader = FRAG + s.fragmentShader
       .replace('#include <map_fragment>', `
-        if(vInfo.y<0.)discard;vec2 q=(vPat-win.xy)/win.z;vec3 cf=texture2D(mapF,q+.5).rgb,cb=texture2D(mapB,vec2(.5-q.x,q.y+.5)).rgb;
+        if(vInfo.y<-.002)discard;vec2 q=(vPat-win.xy)/win.z;vec3 cf=texture2D(mapF,q+.5).rgb,cb=texture2D(mapB,vec2(.5-q.x,q.y+.5)).rgb;
         float aa=fwidth(vInfo.x)+1e-5;diffuseColor.rgb*=mix(cb,cf,smoothstep(-aa,aa,vInfo.x));
         if(trimW>0.)diffuseColor.rgb=mix(trimC,diffuseColor.rgb,smoothstep(trimW-.012,trimW+.012,vInfo.y));
         if(stitch>0.){float e=fwidth(vInfo.y);float on=step(.4,fract((vPat.x+vPat.y*1.37)*7.));diffuseColor.rgb*=1.-.22*on*smoothstep(.014+e,.006,abs(vInfo.y-stitch));}
-        diffuseColor.rgb*=.72+.28*smoothstep(0.,.05,vInfo.y);
+        diffuseColor.rgb*=vInfo.y>1e-4?.72+.28*smoothstep(0.,.05,vInfo.y):.92;
         ${f.sequin ? 'vec2 sq=vPat*14.;sq.x+=.5*mod(floor(sq.y),2.);vec2 id=floor(sq),c=fract(sq)-.5;float sp=h21(id);diffuseColor.rgb*=mix(.5,1.5,sp)*smoothstep(.52,.4,length(c))+.15;' : ''}
-        if(!gl_FrontFacing)diffuseColor.rgb*=${mapF ? '.5' : '.92'};`)
+        if(!gl_FrontFacing)diffuseColor.rgb*=${mapF ? '.62' : '.92'};`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        {float h=cloth();vec3 sx=dFdx(vViewPosition),sy=dFdy(vViewPosition);vec3 dp=vec3(dFdx(h),dFdy(h),0.);float fd=gl_FrontFacing?1.:-1.;
+        {float h=cloth();vec3 sx=dFdx(vViewPosition),sy=dFdy(vViewPosition);vec3 dp=vec3(dFdx(h),dFdy(h),0.); // outside any branch: derivatives need the neighbouring pixels
+         if(!gl_FrontFacing)normal=-normal; // light comes through cloth, so its inside is lit like its outside, only dimmer
+         else if(vInfo.y>.006){float fd=gl_FrontFacing?1.:-1.;
          vec3 R1=cross(sy,normal),R2=cross(normal,sx);float det=dot(sx,R1)*fd;vec3 g=sign(det)*(dp.x*R1+dp.y*R2);normal=normalize(abs(det)*normal-g*fd*-1.*-1.);
-         ${f.sequin ? 'vec2 sq=vPat*14.;sq.x+=.5*mod(floor(sq.y),2.);vec2 id=floor(sq);normal=normalize(normal+.55*(vec3(h21(id),h21(id+7.),h21(id+13.))-.5));' : ''}}`);
+         ${f.sequin ? 'vec2 sq=vPat*14.;sq.x+=.5*mod(floor(sq.y),2.);vec2 id=floor(sq);normal=normalize(normal+.55*(vec3(h21(id),h21(id+7.),h21(id+13.))-.5));' : ''}}}`);
   };
   m.customProgramCacheKey = () => 'cloth' + mode + (f.sheen ? 's' : '') + !!mapF;
   return m;

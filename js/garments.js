@@ -72,11 +72,7 @@ function clip(pos, nrm, d, thick) {
     for (let c = 0; c < ST; c++) out.push(mix(out[a + c], out[b + c], t));
     return k;
   };
-  const lip = new Map(), inner = k => {
-    let q = lip.get(k); if (q != null) return q; q = out.length / ST; lip.set(k, q);
-    for (let c = 0; c < ST; c++) out.push(out[k * ST + c] - (c < 3 ? out[k * ST + 3 + c] * thick : 0));
-    return q;
-  }, rim = [];
+  const rim = [];
   for (let f = 0; f < T.tri.length; f += 3) {
     const v = [T.tri[f], T.tri[f + 1], T.tri[f + 2]], s = v.map(i => d[i] > 0), n = s[0] + s[1] + s[2];
     if (!n) continue;
@@ -87,7 +83,15 @@ function clip(pos, nrm, d, thick) {
     else { const B = vert(b), C = vert(c); tri.push(ab, B, C, ab, C, ac); p = ac; q = ab; }
     rim.push([p, q]);
   }
-  for (const [p, q] of rim) { const a = inner(p), b = inner(q); tri.push(p, a, q, q, a, b); }
+  // the folded edge faces away from the cloth, so it needs normals of its own
+  const face = new Map(), lip = new Map(), vec = (k, o) => [out[k * ST + o], out[k * ST + o + 1], out[k * ST + o + 2]];
+  for (const [p, q] of rim) { const t = V.sub(vec(q, 0), vec(p, 0)); for (const k of [p, q]) { const w = V.cross(t, vec(k, 3)), s = face.get(k) || [0, 0, 0]; face.set(k, s.map((x, c) => x + w[c])); } }
+  const fold = k => {
+    let q = lip.get(k); if (q != null) return q; q = out.length / ST; lip.set(k, q); const w = V.norm(face.get(k));
+    for (const th of [0, thick]) for (let c = 0; c < ST; c++) out.push(c < 3 ? out[k * ST + c] - out[k * ST + 3 + c] * th : c < 6 ? w[c - 3] : c === 9 ? 0 : out[k * ST + c]);
+    return q;
+  };
+  for (const [p, q] of rim) { const a = fold(p), b = fold(q); tri.push(a, a + 1, b, b, a + 1, b + 1); }
   return { v: out, tri, rim };
 }
 

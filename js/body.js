@@ -203,7 +203,7 @@ const topV = (() => { let b = 0; for (let v = 0; v < 13380; v++) if (ref[v * 3 +
 const lowV = (() => { let b = 0; for (let v = 0; v < 13380; v++) if (ref[v * 3 + 1] < ref[b * 3 + 1]) b = v; return b; })();
 export const FACE_SHAPES = ['oval', 'round', 'square', 'rectangular', 'triangular', 'invertedtriangular', 'diamond'];
 
-/** avatar: {gender 0..1, height cm, build -1..1, muscle 0..1, shape, face:{slider:-1..1}}, heel in dm */
+/** avatar: {gender 0..1, height cm, build -1..1, muscle 0..1, shape, mood, face:{slider:-1..1}}, heel in dm */
 export function buildBody(av, poseName = 'relaxed', heel = 0) {
   const P = Float32Array.from(arr('base')), g = av.gender, f = 1 - g;
   addMorph(P, 'F', f); addMorph(P, 'M', g);
@@ -214,7 +214,7 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
   addMorph(P, 'F' + dir, f * .05); addMorph(P, 'M' + dir, g * .05);
   const per = (tall() - h0) / .05, k = clamp((want - h0) / per, 0, 1);
   addMorph(P, 'F' + dir, f * (k - .05)); addMorph(P, 'M' + dir, g * (k - .05));
-  addMorph(P, 'calm', 1);
+  addMorph(P, 'calm', 1); if (av.mood) addMorph(P, 'expr_' + av.mood, 1);
   if (av.shape) addMorph(P, 'shape_' + av.shape, .75);
   for (const [s, v] of Object.entries(av.face || {})) addMorph(P, s + (v < 0 ? '-' : '+'), Math.abs(v));
 

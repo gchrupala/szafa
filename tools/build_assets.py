@@ -113,6 +113,14 @@ for k, (a, b) in pairs.items():
 # a friendlier resting face than MakeHuman's neutral one
 expr = 'expression/units/caucasian/'
 M['calm'] = delta((expr + 'mouth-corner-puller', .42), (expr + 'eyebrows-left-inner-up', .5), (expr + 'eyebrows-right-inner-up', .5))
+def lr(n, k): return [(f'{expr}{n % s}', k) for s in ('left', 'right')]
+puller = expr + 'mouth-corner-puller'
+# moods, each on top of 'calm'
+M['expr_smile'] = delta((puller, .45), *lr('eye-%s-slit', .12), *lr('eyebrows-%s-inner-up', .45))
+M['expr_happy'] = delta((puller, .68), *lr('eye-%s-slit', .25), *lr('eyebrows-%s-up', .35), *lr('eyebrows-%s-inner-up', .5))
+M['expr_surprised'] = delta(*lr('eyebrows-%s-up', .9), *lr('eyebrows-%s-inner-up', 1), *lr('eye-%s-opened-up', .7), (puller, -.3))
+M['expr_sad'] = delta(*lr('eyebrows-%s-inner-up', 1.4), (puller, -.42), (expr + 'mouth-depression', .6))
+M['expr_serious'] = delta(*lr('eyebrows-%s-inner-up', -.5), *lr('eyebrows-%s-down', .35), (puller, -.42))
 M['earPoint+'] = delta(*both('ears/l-ear-shape-pointed'))
 
 ref = base + .5 * (M['F'] + M['M'])      # the in-between body garments are measured on
