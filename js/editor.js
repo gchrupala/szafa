@@ -6,7 +6,8 @@ import { STICKERS, stickerThumb } from './stickers.js';
 import { FABRICS } from './stage.js';
 import { STRIDE } from './garments.js';
 import { sprite } from './thumbs.js';
-import { icon, hedgehog } from './art.js';
+import { icon, cat } from './art.js';
+import { line } from './cat.js';
 import { h, swatches, slider, toast, ask } from './app.js';
 
 const S = 1000, CLOTH = ['cotton', 'denim', 'knit', 'silk', 'leather', 'velvet', 'wool', 'sequin', 'metal', 'fur', 'latex', 'sheer'];
@@ -171,13 +172,13 @@ export class Studio {
   done() {
     clearTimeout(this.t); const mine = structuredClone(this.d), neat = finish(mine); mine.raw = true; let keep = 'neat'; this.sel = null;
     const show = k => { keep = k; for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.k === k); this.ctx.show([k === 'neat' ? neat : mine]); }, plain = { ...mine }; delete plain.raw;
-    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Version' }, [['raw', 'As I made it'], ['neat', 'Finished by Pins']].map(([k, n]) => h('button', { 'data-k': k, 'aria-pressed': k === keep, onclick: () => show(k) }, n)));
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Version' }, [['raw', 'As I made it'], ['neat', 'Finished by Narcyz']].map(([k, n]) => h('button', { 'data-k': k, 'aria-pressed': k === keep, onclick: () => show(k) }, n)));
     const name = h('input', { type: 'text', id: 'name', maxlength: 40, value: mine.name || '', placeholder: `My ${(mine.kindName || 'design').toLowerCase()}`, 'aria-label': 'Name' });
     const store = async put => {
       for (const b of this.root.querySelectorAll('.btn')) b.disabled = true; const d = keep === 'neat' ? neat : plain; d.name = name.value.trim() || `My ${(mine.kindName || 'design').toLowerCase()}`; const draft = structuredClone(mine); delete draft.raw; delete draft.draft; d.draft = draft; d.thumb = await this.ctx.thumbURL(d);
       this.ctx.save(d, put); this.ctx.leave(put ? 'home' : 'wardrobe'); toast(`${d.name} is hanging in your wardrobe.`);
     };
-    this.screen('finish', this.bar('All sewn up', () => { this.ctx.show([this.d]); this.ctx.turn(-.25); this.layout(); }), h('div', { class: 'form' }, h('div', { class: 'says' }, h('span', { html: hedgehog() }), h('p', { class: 'lead' }, 'I steadied your lines, stitched everything down and hemmed the edges. It’s still your design.')), seg, h('label', { class: 'named' }, h('span', {}, 'Give it a name'), name), h('div', { class: 'stack' }, h('button', { class: 'btn main', onclick: () => store(true) }, 'Save and wear it'), h('button', { class: 'btn', onclick: () => store(false) }, 'Save to wardrobe'))));
+    this.screen('finish', this.bar('All sewn up', () => { this.ctx.show([this.d]); this.ctx.turn(-.25); this.layout(); }), h('div', { class: 'form' }, h('div', { class: 'says' }, h('span', { html: cat() }), h('p', { class: 'lead' }, line('finish'))), seg, h('label', { class: 'named' }, h('span', {}, 'Give it a name'), name), h('div', { class: 'stack' }, h('button', { class: 'btn main', onclick: () => store(true) }, 'Save and wear it'), h('button', { class: 'btn', onclick: () => store(false) }, 'Save to wardrobe'))));
     show('neat'); this.ctx.turn(-.25); 
   }
 }

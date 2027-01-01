@@ -5,7 +5,8 @@ import { POSES, FACE_SHAPES, BUILD, MUSCLE } from './body.js';
 import { CUTS } from './cuts.js';
 import { ITEMS, ITEM, SETS, CATS, PALETTE } from './catalog.js';
 import { sprite, thumbURL, COLS, TW, TH } from './thumbs.js';
-import { hedgehog, wardrobe, mirror, table, icon } from './art.js';
+import { cat, wardrobe, mirror, table, icon } from './art.js';
+import { line } from './cat.js';
 import { Studio } from './editor.js';
 import { emptyDoc, gitHubRemote, parsePerson, parseRepo, syncOnce, syncPath, SyncError } from './sync.js';
 
@@ -145,18 +146,18 @@ const slotOf = d => { const c = CUTS[d.cut]; return c.slot + (c.over && c.slot !
 const CLASH = { top: ['dress'], 'top+': [], bottom: ['dress', 'dress+'], dress: ['top', 'bottom', 'dress+'], 'dress+': ['bottom', 'dress'] };
 function putOn(list, d) { const s = slotOf(d), out = new Set([s, ...(CLASH[s] || [])]); return [...list.filter(w => !out.has(slotOf(w))), structuredClone(d)]; }
 function wear(d) { const on = state.worn.some(w => w.id === d.id); state.worn = on ? state.worn.filter(w => w.id !== d.id) : putOn(state.worn, d); refresh(); }
-function wearSet(s) { const old = state.worn; state.worn = s.items.reduce((l, id) => putOn(l, ITEM.get(id)), []); refresh(); toast(`${s.name} is on.`, 'Undo', () => { state.worn = old; refresh(); if (app.dataset.mode === 'wardrobe') drawWardrobe(); }); }
+function wearSet(s) { const old = state.worn; news = 'set'; state.worn = s.items.reduce((l, id) => putOn(l, ITEM.get(id)), []); refresh(); toast(`${s.name} is on.`, 'Undo', () => { state.worn = old; refresh(); if (app.dataset.mode === 'wardrobe') drawWardrobe(); }); }
 function surprise() {
   const any = l => l[Math.random() * l.length | 0], of = (...c) => any(ITEMS.filter(i => c.includes(i.cat))), old = state.worn; let w = [];
   for (const d of [...(Math.random() < .35 ? [of('Dresses', 'One-pieces')] : [of('Tops', 'Hoodies & knits'), of('Trousers', 'Skirts', 'Shorts')]), of('Shoes'), Math.random() < .45 && of('Jackets & coats'), Math.random() < .5 && of('Hats & headwear'), Math.random() < .4 && of('Jewellery'), Math.random() < .3 && of('Glasses & masks', 'Scarves, ties & gloves', 'Belts & bags')].filter(Boolean)) w = putOn(w, d);
-  state.worn = w; refresh(); toast('How about this?', 'Undo', () => { state.worn = old; refresh(); });
+  state.worn = w; refresh(); say('surprise'); toast('How about this?', 'Undo', () => { state.worn = old; refresh(); });
 }
 
 // ---------------------------------------------------------------- moving around
 const app = $('#app'), panel = $('#panel');
 function go(mode) {
   app.dataset.mode = mode; panel.hidden = mode === 'home' || mode === 'studio'; $('#studio').hidden = mode !== 'studio'; zoom = 1; frame = null; if (mode !== 'studio') showing = null; pendingBuild = true; size();
-  if (mode === 'home') { drawDock(); yawTo = -.3; }
+  if (mode === 'home') { drawDock(); yawTo = -.3; if (news) say(news); news = null; } else quiet();
   if (mode === 'wardrobe') drawWardrobe(); if (mode === 'avatar') drawAvatar(); if (mode === 'sync') drawSync();
   if (mode !== 'home' && mode !== 'studio') panel.querySelector('h1').focus({ preventScroll: true });
 }
@@ -170,7 +171,7 @@ function drawDock() {
     tool('pose', names[Math.max(0, i)][1].name, () => { state.pose = names[(i + 1) % names.length][0]; refresh(); drawDock(); }, { 'aria-label': 'Change pose. Now: ' + names[Math.max(0, i)][1].name }),
     tool('tuck', state.tuck === true ? 'Tucked in' : state.tuck === false ? 'Untucked' : 'Tuck: auto', () => { state.tuck = state.tuck == null ? true : state.tuck ? false : null; refresh(); drawDock(); }),
     tool('dice', 'Surprise me', surprise),
-    tool('hanger', 'Take all off', () => { const old = state.worn; if (!old.length) return toast('Nothing left to take off.'); state.worn = []; refresh(); toast('Everything is back in the wardrobe.', 'Undo', () => { state.worn = old; refresh(); }); }));
+    tool('hanger', 'Take all off', () => { const old = state.worn; if (!old.length) return toast('Nothing left to take off.'); state.worn = []; refresh(); say('off'); toast('Everything is back in the wardrobe.', 'Undo', () => { state.worn = old; refresh(); }); }));
 }
 
 // ---------------------------------------------------------------- wardrobe
@@ -233,7 +234,7 @@ async function takePortraits(box) { // one at a time, so the page stays awake
 }
 function meet(p) { save(); state.who = p.id; remember(); refresh(); }
 const freeName = () => { let n = state.people.length + 1; while (state.people.some(p => p.name === `Avatar ${n}`)) n++; return `Avatar ${n}`; };
-function addPerson(p, text) { p.at = after(0); save(); state.people.push(p); meet(p); scheduleSync(); drawAvatar(); toast(text); }
+function addPerson(p, text) { news = 'person'; p.at = after(0); save(); state.people.push(p); meet(p); scheduleSync(); drawAvatar(); toast(text); }
 function peopleTab() {
   const me = cur(), one = p => h('div', { class: 'card-wrap' }, h('button', { class: 'item', 'aria-pressed': p === cur(), 'data-id': p.id, onclick: () => { if (p === cur()) return; meet(p); drawAvatar(); toast(`${p.name} is in the room.`); } }, h('i', { style: { backgroundImage: faces.has(p.id) ? `url(${faces.get(p.id).url})` : 'none', backgroundSize: 'contain' } }), h('span', {}, p.name)),
     state.people.length > 1 && h('div', { class: 'own' }, h('button', { 'aria-label': 'Remove ' + p.name, title: 'Remove', html: icon.trash, onclick: () => ask(`Remove ${p.name} and their outfit? Your designs stay.`, 'Remove', () => { save(); state.people = state.people.filter(q => q.id !== p.id); state.gone[p.id] = after(p.at); faces.delete(p.id); if (state.who === p.id) state.who = state.people[0].id; remember(); scheduleSync(); refresh(); drawAvatar(); toast(`${p.name} is gone.`); }) })));
@@ -327,19 +328,26 @@ function drawSync() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden || syncT) syncNow(); }); // fetch on return, send before leaving
 window.addEventListener('online', () => syncNow());
 
-// ---------------------------------------------------------------- Pins explains
+// ---------------------------------------------------------------- Narcyz talks
+let hush = 0, spoke = 0, news = null; // news: what happened away from the room, for him to remark on
+/** Narcyz says something in the room. On his own account he speaks now and then; when tapped, always. */
+function say(kind, asked = false) {
+  if (!asked && Date.now() - spoke < 5000) return; spoke = Date.now(); const q = $('#quip'), text = line(kind, state.worn);
+  q.replaceChildren(h('span', {}, text), ...(asked ? [h('button', { class: 'btn small', onclick: () => { quiet(); tour(1); } }, 'Show me around')] : [])); q.hidden = false; clearTimeout(hush); hush = setTimeout(quiet, asked ? 12000 : 3500 + text.length * 60);
+}
+function quiet() { clearTimeout(hush); $('#quip').hidden = true; }
 const TOUR = [
-  { h: 'Hello, I’m Pins!', p: 'I’m a hedgehog and a tailor. I never lose my pins. This is Szafa: you dress someone up, and you make the clothes yourself.', next: 'Show me around' },
-  { at: 'go-avatar', h: 'This is your avatar', p: 'Tap the mirror to change them: hair, face shape, skin colour, gender and height. You can keep as many avatars as you like.', next: 'Next' },
-  { at: 'go-wardrobe', h: 'This is the wardrobe', p: `${ITEMS.length} pieces to try on, and ${SETS.length} ready outfits and costumes. Tap one to put it on, tap again to take it off.`, next: 'Next' },
-  { at: 'go-editor', h: 'This is the sewing table', p: 'Pick a garment, then paint it, draw on it, add patterns, stickers or words. When you’re done I sew it up neatly and hang it in your wardrobe.', next: 'Next' },
-  { h: 'Off you go!', p: 'Drag your avatar to turn them round, and scroll or pinch to look closer. Tap my face if you want to hear this again.', next: 'Start' },
+  { h: 'I am Narcyz!', p: 'The handsome cat. This is Szafa. You dress someone up and make the clothes yourself, and I make the room look good.', next: 'Show me around' },
+  { at: 'go-avatar', h: 'A mirror! My favourite', p: 'When I am not using it, tap it to change your avatar: hair, face shape, skin colour, gender and height. Keep as many avatars as you like. There is only one of me.', next: 'Next' },
+  { at: 'go-wardrobe', h: 'This is the wardrobe', p: `${ITEMS.length} pieces to try on, and ${SETS.length} ready outfits and costumes. Tap one to put it on, tap again to take it off. I look perfect in none of them, and in all of them.`, next: 'Next' },
+  { at: 'go-editor', h: 'This is the sewing table', p: 'Pick a garment, then paint it, draw on it, add patterns, stickers or words. When you’re done I sew it up neatly and hang it in your wardrobe. A portrait of me is always a good pattern.', next: 'Next' },
+  { h: 'You may begin', p: 'Drag your avatar to turn them round, and scroll or pinch to look closer. Tap my face whenever you want to hear me speak. You will.', next: 'Start' },
 ];
 let step = 0;
 function tour(i = 0) {
-  step = i; const t = TOUR[i], box = $('#tour'), first = box.hidden; box.hidden = false; app.dataset.tour = t.at || 'all'; for (const b of document.querySelectorAll('.place')) b.classList.toggle('lit', b.id === t.at);
+  step = i; const t = i || !state.toured ? TOUR[i] : { ...TOUR[0], h: 'It is me, Narcyz!', p: line('hello') }, box = $('#tour'), first = box.hidden; box.hidden = false; app.dataset.tour = t.at || 'all'; for (const b of document.querySelectorAll('.place')) b.classList.toggle('lit', b.id === t.at);
   const text = h('div', { class: 'bubble' }, h('h1', { tabindex: -1 }, t.h), h('p', {}, t.p), h('div', { class: 'row' }, h('span', { class: 'dots', role: 'img', 'aria-label': `Step ${i + 1} of ${TOUR.length}` }, TOUR.map((_, j) => h('i', { class: j === i ? 'on' : '' }))), i > 0 ? h('button', { class: 'btn', onclick: () => tour(i - 1) }, 'Back') : h('button', { class: 'btn', onclick: endTour }, 'Skip'), h('button', { class: 'btn main', onclick: () => i + 1 < TOUR.length ? tour(i + 1) : endTour() }, t.next)));
-  if (first) box.replaceChildren(h('div', { class: 'guide', html: hedgehog() }), text); else box.querySelector('.bubble').replaceWith(text); text.querySelector('.main').focus({ preventScroll: true });
+  if (first) box.replaceChildren(h('div', { class: 'guide', html: cat() }), text); else box.querySelector('.bubble').replaceWith(text); text.querySelector('.main').focus({ preventScroll: true });
 }
 function endTour() { $('#tour').hidden = true; delete app.dataset.tour; for (const b of document.querySelectorAll('.place')) b.classList.remove('lit'); state.toured = true; save(); $('#help').focus({ preventScroll: true }); }
 
@@ -347,17 +355,17 @@ function endTour() { $('#tour').hidden = true; delete app.dataset.tour; for (con
 const studio = new Studio($('#studio'), {
   show, repaint: d => { const ok = doll.repaint(d); dirty = true; return ok; }, part: d => doll.parts?.[d.id], build: () => { pendingBuild = false; rebuild(); }, turn: a => yawTo = a, enter: () => go('studio'), leave: to => { go(to || 'home'); },
   async thumbURL(d) { try { return await thumbURL(d); } catch (e) { console.warn(e); rebuild(); R.render(scene, cam); return canvas.toDataURL('image/webp', .6); } }, // no room for a second 3D picture: use the big one
-  save(d, put) { state.mine = [d, ...state.mine.filter(m => m.id !== d.id)]; state.ats[d.id] = after(Math.max(state.ats[d.id] || 0, state.gone[d.id] || 0)); delete state.gone[d.id]; others(d.id, l => l.map(w => w.id === d.id ? structuredClone(d) : w)); scheduleSync(); if (put) state.worn = putOn(state.worn.filter(w => w.id !== d.id), d); else state.worn = state.worn.map(w => w.id === d.id ? structuredClone(d) : w); state.cat = 'mine'; query = ''; save(); },
+  save(d, put) { news = 'saved'; state.mine = [d, ...state.mine.filter(m => m.id !== d.id)]; state.ats[d.id] = after(Math.max(state.ats[d.id] || 0, state.gone[d.id] || 0)); delete state.gone[d.id]; others(d.id, l => l.map(w => w.id === d.id ? structuredClone(d) : w)); scheduleSync(); if (put) state.worn = putOn(state.worn.filter(w => w.id !== d.id), d); else state.worn = state.worn.map(w => w.id === d.id ? structuredClone(d) : w); state.cat = 'mine'; query = ''; save(); },
   count: () => state.mine.length,
 });
 async function start(kept) {
   state = makeState(kept?.people ? kept : kept?.av ? upgrade(kept) : load()); state.people = state.people.map(whole); remember();
   for (const [id, art] of [['go-wardrobe', wardrobe], ['go-avatar', mirror], ['go-editor', table]]) $(`#${id} .art`).innerHTML = art();
-  $('#help').innerHTML = hedgehog(); $('#help').onclick = () => tour(); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => { avTab = ALL; go('avatar'); }; $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
+  $('#help').innerHTML = cat(); $('#help').onclick = () => say('tap', true); $('#go-wardrobe').onclick = () => go('wardrobe'); $('#go-avatar').onclick = () => { avTab = ALL; go('avatar'); }; $('#go-editor').onclick = () => studio.open(); $('#sync').innerHTML = icon.sync; $('#sync').onclick = () => go('sync'); markSync();
   const room = on => { for (const q of ['#places', '#sync', '#help']) $(q).inert = !on; }; room(false); // nothing to open until the avatar is there
   R = await openGraphics(); if (!R) return trouble('This device isn’t letting Szafa use 3D graphics right now. Close other apps, restart the device and try again. Updating Chrome can help too.', why);
   try { initStage(); go('home'); room(true); } catch (e) { console.error(e); return trouble('Something went wrong while setting up the room.', e.message); }
-  syncNow(); if (!kept) tour(); // Pins is always the first thing you see
+  syncNow(); if (!kept) tour(); else say('hello'); // Narcyz is always the first thing you see
   document.fonts?.load('20px "Permanent Marker"').then(() => 0);
   Promise.all(['900 20px "Archivo Black"', '700 20px Fredoka', '700 20px Pacifico', '400 20px "Permanent Marker"'].map(f => document.fonts.load(f, 'aZż'))).then(() => pendingBuild = true, () => 0);
 }

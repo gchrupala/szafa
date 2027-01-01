@@ -1,6 +1,6 @@
 # Szafa
 
-A dress-up and fashion-design app. Pins, a hedgehog tailor, shows you round; then you edit an avatar, dress it from the wardrobe, or design clothes at the sewing table.
+A dress-up and fashion-design app. Narcyz, a cat who is mostly interested in himself, shows you round and comments on everything (his lines are in `js/cat.js`); then you edit an avatar, dress it from the wardrobe, or design clothes at the sewing table.
 
 - **Avatar**: realistic 3D body with adjustable gender, height, build, figure (shoulders, breasts, waist, hips and buttocks separately), skin, hair (33 styles), facial hair (13 styles), face shape and features. Keep as many as you like, each with their own outfit.
 - **Wardrobe**: about 720 pieces in 270 cuts, plus ready outfits and costumes. Worn pieces can be recoloured.

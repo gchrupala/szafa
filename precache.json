@@ -120,6 +120,7 @@
  "js/app.js",
  "js/art.js",
  "js/body.js",
+ "js/cat.js",
  "js/catalog.js",
  "js/cuts.js",
  "js/editor.js",
