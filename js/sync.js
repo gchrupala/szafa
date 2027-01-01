@@ -23,28 +23,29 @@ export function toBase64(text) { const b = new TextEncoder().encode(text); let s
 export function fromBase64(b64) { return new TextDecoder().decode(Uint8Array.from(atob(String(b64).replace(/\s/g, '')), c => c.charCodeAt(0))); }
 
 // ---------------------------------------------------------------- the document
-// { szafa: 1, designs: [{ id, at, design }], gone: { id: at }, avatar: { at, value }, look: { at, value } }
-// `at` is the time of the last change. avatar and look are missing until someone changes them.
+// { szafa: 2, designs: [{ id, at, design }], people: [{ id, at, value: { name, av, worn, pose, tuck } }], gone: { id: at } }
+// people are the avatars. `at` is the time of the last change. Version 1 had one avatar (`avatar`) and its outfit (`look`).
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), isAt = v => typeof v === 'number' && Number.isFinite(v);
-export const emptyDoc = () => ({ szafa: 1, designs: [], gone: {} });
+export const emptyDoc = () => ({ szafa: 2, designs: [], people: [], gone: {} });
 export function parseDoc(d) {
-  if (isObj(d) && d.szafa > 1) throw new SyncError('newer');
-  if (!isObj(d) || d.szafa !== 1 || !Array.isArray(d.designs)) return null;
+  if (isObj(d) && d.szafa > 2) throw new SyncError('newer');
+  if (!isObj(d) || ![1, 2].includes(d.szafa) || !Array.isArray(d.designs)) return null;
   const out = emptyDoc();
   out.designs = d.designs.filter(x => isObj(x) && typeof x.id === 'string' && isAt(x.at) && isObj(x.design) && typeof x.design.cut === 'string' && x.design.id === x.id).map(({ id, at, design }) => ({ id, at, design }));
   for (const [id, at] of Object.entries(isObj(d.gone) ? d.gone : {})) if (isAt(at)) out.gone[id] = at;
-  if (isObj(d.avatar) && isAt(d.avatar.at) && isObj(d.avatar.value)) out.avatar = { at: d.avatar.at, value: d.avatar.value };
-  if (isObj(d.look) && isAt(d.look.at) && Array.isArray(d.look.value?.worn)) out.look = { at: d.look.at, value: d.look.value };
+  if (d.szafa === 1) { const av = isObj(d.avatar?.value) ? d.avatar : null, look = isObj(d.look?.value) ? d.look : null; if (av || look) out.people.push({ id: 'first', at: Math.max(...[av?.at, look?.at].filter(isAt), 1), value: { name: 'My avatar', ...look?.value, ...(av && { av: av.value }) } }); }
+  else out.people = (Array.isArray(d.people) ? d.people : []).filter(x => isObj(x) && typeof x.id === 'string' && isAt(x.at) && isObj(x.value)).map(({ id, at, value }) => ({ id, at, value }));
   return out;
 }
-/** The later change wins, design by design; on a tie, the file in the repository. */
+/** The later change wins, one design or avatar at a time; on a tie, the file in the repository. */
 export function mergeDocs(local, remote) {
-  const a = local, b = remote ?? emptyDoc(), out = emptyDoc(), all = new Map(), later = (x, y) => !y || (x && x.at > y.at) ? x : y;
+  const a = local, b = remote ?? emptyDoc(), out = emptyDoc();
   for (const g of [a.gone, b.gone]) for (const [id, at] of Object.entries(g)) out.gone[id] = Math.max(out.gone[id] ?? 0, at);
-  for (const d of [...a.designs, ...b.designs]) all.set(d.id, all.has(d.id) ? later(all.get(d.id), d) : d);
-  for (const d of all.values()) if (!(out.gone[d.id] >= d.at)) { out.designs.push(d); delete out.gone[d.id]; }
-  out.designs.sort((x, y) => y.at - x.at || (x.id < y.id ? -1 : 1));
-  for (const k of ['avatar', 'look']) { const v = later(a[k], b[k]); if (v) out[k] = v; }
+  for (const k of ['designs', 'people']) {
+    const all = new Map(); for (const d of [...b[k], ...a[k]]) if (!(all.get(d.id)?.at >= d.at)) all.set(d.id, d);
+    for (const d of all.values()) if (!(out.gone[d.id] >= d.at)) { out[k].push(d); delete out.gone[d.id]; }
+  }
+  const byId = (x, y) => x.id < y.id ? -1 : 1; out.designs.sort((x, y) => y.at - x.at || byId(x, y)); out.people.sort((x, y) => (y.id === 'first') - (x.id === 'first') || byId(x, y)); // ids begin with the time they were made
   return out;
 }
 /** JSON with sorted keys, to compare documents. */
