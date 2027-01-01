@@ -118,6 +118,12 @@ for k, a, b in (('shoulders', 'measure/measure-shoulder-dist-decr', 'measure/mea
                 ('hips', 'hip/hip-scale-horiz-decr', 'hip/hip-scale-horiz-incr'),
                 ('buttocks', 'buttocks/buttocks-volume-decr', 'buttocks/buttocks-volume-incr')):
     M[k + '-'], M[k + '+'] = delta((a, 1)), delta((b, 1))
+# MakeHuman's waist mostly changes depth, so the sides move too, fading out above and below and leaving the arms alone
+mid = base + .5 * (M['F'] + M['M'])
+limb = W[:, [i for i, b in enumerate(bones) if b.split('_')[0] in ('upperarm', 'lowerarm', 'hand', 'index', 'middle', 'ring', 'pinky', 'thumb')]].sum(1)
+side = np.zeros((NV, 3)); side[:, 0] = mid[:, 0] * np.exp(-((mid[:, 1] - 2.3) / .65) ** 2) * (1 - limb)
+M['waist-'] = delta(('measure/measure-waist-circ-decr', 1)) - .15 * side
+M['waist+'] = delta(('measure/measure-waist-circ-incr', 1)) + .14 * side
 # a friendlier resting face than MakeHuman's neutral one
 expr = 'expression/units/caucasian/'
 M['calm'] = delta((expr + 'mouth-corner-puller', .42), (expr + 'eyebrows-left-inner-up', .5), (expr + 'eyebrows-right-inner-up', .5))

@@ -204,11 +204,11 @@ const lowV = (() => { let b = 0; for (let v = 0; v < 13380; v++) if (ref[v * 3 +
 export const FACE_SHAPES = ['oval', 'round', 'square', 'rectangular', 'triangular', 'invertedtriangular', 'diamond'];
 
 /** How far each figure slider goes: morph strength at -1 and at +1. */
-export const FIGURE = { shoulders: [2.2, 1.9], breasts: [1, 1], hips: [.8, 1.1], buttocks: [1.2, 1.5] };
+export const FIGURE = { shoulders: [2.2, 1.9], breasts: [1, 1], waist: [1, 1], hips: [.8, 1.1], buttocks: [1.2, 1.5] };
 /** Ends of the build and muscle sliders. Past 1 the morphs are stretched beyond what they were drawn for. */
 export const BUILD = [-1.6, 2.4], MUSCLE = [-1, 1.5];
 
-/** avatar: {gender 0..1, height cm, build, muscle, figure:{shoulders, breasts, hips, buttocks: -1..1}, shape, mood, face:{slider:-1..1}}, heel in dm */
+/** avatar: {gender 0..1, height cm, build, muscle, figure:{shoulders, breasts, waist, hips, buttocks: -1..1}, shape, mood, face:{slider:-1..1}}, heel in dm */
 export function buildBody(av, poseName = 'relaxed', heel = 0) {
   const P = Float32Array.from(arr('base')), g = av.gender, f = 1 - g;
   addMorph(P, 'F', f); addMorph(P, 'M', g);

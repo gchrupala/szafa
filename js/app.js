@@ -201,7 +201,7 @@ const FEATURES = {
   Eyes: [['eyeSize', 'Size'], ['eyeSpace', 'Spacing'], ['eyeTilt', 'Tilt'], ['eyeOpen', 'Openness'], ['eyeFold', 'Eyelid fold']], Eyebrows: [['browHeight', 'Height'], ['browAngle', 'Angle']], Nose: [['noseWidth', 'Width'], ['noseLength', 'Length'], ['noseOut', 'Forward'], ['noseBridge', 'Bridge'], ['noseTip', 'Tip'], ['nostrils', 'Nostrils']],
   Mouth: [['mouthWidth', 'Width'], ['upperLip', 'Upper lip'], ['lowerLip', 'Lower lip'], ['mouthHeight', 'Height']], 'Ears and neck': [['earSize', 'Ear size'], ['earOut', 'Ears out'], ['earPoint', 'Elf ears', 0], ['neckWidth', 'Neck width']],
 };
-const PARTS = [['shoulders', 'Shoulders'], ['breasts', 'Breasts'], ['hips', 'Hips'], ['buttocks', 'Buttocks']];
+const PARTS = [['shoulders', 'Shoulders'], ['breasts', 'Breasts'], ['waist', 'Waist'], ['hips', 'Hips'], ['buttocks', 'Buttocks']];
 const MOODS = [[null, 'Calm'], ['smile', 'Smiling'], ['happy', 'Happy'], ['surprised', 'Surprised'], ['sad', 'Sad'], ['serious', 'Serious']];
 let avTab = 'Body';
 function drawAvatar() {
