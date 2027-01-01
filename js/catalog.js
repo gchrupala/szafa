@@ -109,6 +109,14 @@ add('Underwear', 'boxerbriefs', [['Grey boxer briefs', 'grey', 'black', { o: { t
 add('Underwear', 'boxers', [['Blue gingham boxers', 'white', 0, { pattern: P('gingham', C.blue, .6) }], ['Tartan boxers', 'red', 0, { pattern: P('tartan', C.forest, .7) }], ['Heart boxers', 'white', 'red', { o: { trim: true }, pattern: P('s:heart', C.red, .7) }], ['Pinstripe boxers', 'sky', 0, { pattern: P('pinstripe', C.white) }]]);
 add('Underwear', 'longjohns', [['Red long johns', 'red'], ['Oat long johns', 'cream'], ['Striped long johns', 'white', 0, { pattern: P('stripes', C.navy, .6) }]]);
 add('Underwear', 'bralette', [['White bralette', 'white'], ['Black bralette', 'black'], ['Lace bralette', 'plum', 0, { pattern: P('lace', C.lilac, .7) }], ['Floral bralette', 'cream', 0, { pattern: P('floral', C.rose, .7) }]]);
+add('Underwear', 'plunge', [['Black plunge bra', 'black'], ['Red lace plunge bra', 'red', 0, { pattern: P('lace', C.rose, .7) }], ['Caramel plunge bra', 'tan']]);
+add('Underwear', 'balconette', [['Lilac balconette', 'lilac'], ['Spotted balconette', 'cream', 'black', { pattern: P('polka', C.black, .6), o: { trim: true } }]]);
+add('Underwear', 'fullcup', [['White full-cup bra', 'white'], ['Navy full-cup bra', 'navy']]);
+add('Underwear', 'triangle', [['Mint triangle bra', 'mint'], ['Lace triangle bra', 'black', 0, { pattern: P('lace', C.grey, .7) }]]);
+add('Underwear', 'straplessbra', [['Caramel strapless bra', 'tan'], ['Black strapless bra', 'black']]);
+add('Underwear', 'racerback', [['Blue racerback', 'blue', 'white', { o: { trim: true } }], ['Black racerback', 'black']]);
+add('Underwear', 'crossback', [['Plum cross-back bra', 'plum'], ['Pink cross-back bra', 'pink']]);
+add('Underwear', 'longline', [['Ivory longline bra', 'cream', 0, { pattern: P('lace', '#cdbb9b', .7) }], ['Emerald longline bra', 'green', 0, { fabric: 'silk' }]]);
 add('Underwear', 'sportsbra', [['Grey sports bra', 'grey', 'black', { o: { trim: true } }], ['Teal sports bra', 'teal'], ['Coral sports bra', 'coral', 'plum', { o: { trim: true } }]]);
 add('Underwear', 'bandeau', [['Blush bandeau', 'blush'], ['Dotty bandeau', 'black', 0, { pattern: P('polka', C.white, .5) }]]);
 add('Underwear', 'camisole', [['Ivory camisole', 'cream'], ['Lilac camisole', 'lilac']]);

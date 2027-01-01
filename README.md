@@ -2,7 +2,7 @@
 
 A dress-up and fashion-design app. Pins, a hedgehog tailor, shows you round; then you edit an avatar, dress it from the wardrobe, or design clothes at the sewing table.
 
-- **Avatar**: realistic 3D body with adjustable gender, height, build, figure (shoulders, breasts, waist, hips and buttocks separately), skin, hair, face shape and features.
+- **Avatar**: realistic 3D body with adjustable gender, height, build, figure (shoulders, breasts, waist, hips and buttocks separately), skin, hair (33 styles), facial hair (13 styles), face shape and features.
 - **Wardrobe**: about 720 pieces in 270 cuts, plus ready outfits and costumes. Worn pieces can be recoloured.
 - **Sewing table**: choose a garment and type, then colour, pattern, draw, add stickers or words, front and back. Finishing smooths the lines and turns the art into embroidery and patches; the original can be kept instead.
 
@@ -38,6 +38,6 @@ The round arrows in the corner of the room connect the app to `<name>/szafa.json
 | `js/textures.js`, `js/stickers.js` | Patterns, tailoring details, stickers, lettering |
 | `js/stage.js` | Lighting, fabrics, and putting the figure together |
 
-After changing the catalogue, re-render its pictures with `node tools/build_thumbs.mjs [sheet ...]` (needs Playwright). `tools/build_assets.py` rebuilds the body data from MakeHuman's `data` folder.
+After changing the catalogue, re-render its pictures with `node tools/build_thumbs.mjs [sheet ...]` (needs Playwright). `tools/build_hair.py` bakes the extra hairstyles and beards; `js/styles.js` lists what is on offer. `tools/build_assets.py` rebuilds the body data from MakeHuman's `data` folder.
 
 See [CREDITS.md](CREDITS.md) for third-party material.

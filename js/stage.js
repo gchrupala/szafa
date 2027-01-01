@@ -1,6 +1,7 @@
 // Everything three.js: lights, materials, and the Doll that assembles body, hair and clothes.
 import * as THREE from '../vendor/three.module.js';
-import { arr, info, T, LAND, bodyAt, buildBody, fitProxy, normalsOf, clamp } from './body.js';
+import { arr, info, T, LAND, bodyAt, buildBody, fitProxy, normalsOf, clamp, smooth, hasPart, loadPart } from './body.js';
+import { fuzz, GROWN } from './fuzz.js';
 import { Fitting, STRIDE, cutAll, cutBody, hasShell } from './garments.js';
 import { paintSide, blend } from './textures.js';
 import { CUTS, resolve } from './cuts.js';
@@ -99,6 +100,8 @@ const disposeOf = o => o.traverse(c => { c.geometry?.dispose(); const m = c.mate
 const join = (A, a, b, k = 0) => { const o = new A(a.length + b.length); o.set(a); for (let i = 0; i < b.length; i++) o[a.length + i] = b[i] + k; return o; };
 let skinAll; const wholeSkin = () => skinAll ||= { v: join(Uint16Array, arr('body.v'), arr('gap.v')), uv: join(Float32Array, arr('body.uv'), arr('gap.uv')), f: join(Uint32Array, arr('body.f'), arr('gap.f'), arr('body.v').length) };
 const between = i => Math.abs(bodyAt.x[i]) < .6 && Math.abs(bodyAt.y[i] - LAND.crotch - .1) < .55; // where briefs are smoother than the skin under them
+/** Facial hair: what each style is made of. */
+export const BEARDS = { stubble: ['stubble'], pencil: ['pencil'], moustache: ['moustache'], handlebar: ['handlebar'], walrus: ['walrus'], goatee: ['goatee'], circle: ['circle'], sideburns: ['sideburns'], chinstrap: ['chinstrap'], short: ['short'], full: ['full'], long: ['short', 'longbeard'], viking: ['short', 'viking'] };
 export class Doll {
   constructor({ texSize = 1024, mannequin = false } = {}) { this.group = new THREE.Group(); this.S = texSize; this.mannequin = mannequin; this.meshes = []; }
   clear() { disposeOf(this.group); this.group.clear(); }
@@ -110,7 +113,7 @@ export class Doll {
     const items = outfit.map(d => ({ d, cut: resolve(d) })).filter(x => x.cut).sort((a, b) => this.layer(a, opts, outfit) - this.layer(b, opts, outfit));
     const heel = Math.max(0, ...items.map(x => x.cut.heel || 0));
     const body = this.body = buildBody(av, opts.pose, heel), fit = this.fit = new Fitting(body);
-    const topOn = items.some(x => x.cut.top || (x.cut.skirt?.top > 4)), bare = items.some(x => x.cut.top && ['strapless', 'straps', 'halter', 'one', 'off'].includes(x.cut.top.neck.type)) || (av.gender < .5 && topOn) || items.some(x => x.cut.top?.neck.deep > 1.2);
+    const topOn = items.some(x => x.cut.top || (x.cut.skirt?.top > 4)), bare = items.some(x => x.cut.top && ['strapless', 'straps', 'halter', 'one', 'off', 'bra'].includes(x.cut.top.neck.type)) || (av.gender < .5 && topOn) || items.some(x => x.cut.top?.neck.deep > 1.2);
     const under = { fabric: 'cotton', color: this.mannequin ? '#e9e4de' : '#f3efe9', ease: .012, gap: .006, loose: 1, thick: .02 };
     const tank = { ...under, top: { neck: bare ? { type: 'strapless', top: LAND.chestTop } : { type: 'scoop', w: .95, deep: 1.25, back: .7 }, hem: bare ? LAND.chestBottom : 1.05, sleeve: null, hole: -.1 } };
     const brief = items.find(x => x.cut.legs?.brief), barePart = items.find(x => x.cut.top && bare && x.cut.slot !== 'outer');
@@ -120,7 +123,7 @@ export class Doll {
     const set = opts.bare !== 'underwear' ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: plain, under: 1 }, ...(av.gender < .75 || av.figure?.breasts > .2 ? [{ cut: band, d: plain, under: 1 }] : [])];
     // worn underwear takes the place of the built-in set; a plain half is added where only one is worn
     const low = items.some(x => x.cut.slot === 'under'), up = items.some(x => x.cut.slot === 'undertop');
-    const rest = low || up ? [...(low || items.some(x => x.cut.legs?.brief) ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: { color: under.color }, under: 1 }]), ...(up || av.gender >= .75 || items.some(x => x.cut.legs?.brief) ? [] : [{ cut: band, d: { color: under.color }, under: 1 }])] : null;
+    const rest = low || up ? [...(low || items.some(x => x.cut.legs?.brief) ? [] : [{ cut: { ...under, legs: { waist: LAND.pantTop, brief: 1.15 } }, d: { color: under.color }, under: 1 }]), ...(up || av.gender >= .75 || items.some(x => x.cut.legs?.brief && x.cut.top) ? [] : [{ cut: band, d: { color: under.color }, under: 1 }])] : null;
     const layers = rest ? [...rest, ...items] : opts.bare ? [...set, ...items] : [...(brief ? [] : [{ cut: shorts, d: { color: under.color }, under: 1 }]), ...(brief?.cut.top ? [] : [{ cut: tank, d: { color: barePart?.d.color || under.color }, under: 1 }]), ...items];
     for (const l of layers) if (hasShell(l.cut)) l.cd = cutAll(l.cut);
     const solid = l => l.cd && !FABRICS[l.d.fabric || l.cut.fabric || 'cotton']?.alpha && !l.cut.net;
@@ -140,7 +143,7 @@ export class Doll {
     for (const [l, ms] of out) this.dress(l, ms);
     if (!this.mannequin) this.skin(av, body, layers.filter(solid)); else this.dummy(body, layers.filter(solid));
     const head = items.find(x => x.cut.hat);
-    if (!this.mannequin || opts.head) this.head(av, body, head?.cut.hat);
+    if (!this.mannequin || opts.head) this.head(av, body, head?.cut.hat, items.some(x => x.cut.extras?.some(([k, o]) => k === 'beard' || k === 'mask' && o.part === 'face')));
     return this;
   }
   layer(x, { tuck }, outfit) { const c = x.cut, L = c.layer ?? 3; if (c.slot === 'top' && !c.over) { const skirt = outfit.some(d => CUTS[d.cut]?.slot === 'bottom' && CUTS[d.cut].skirt && !CUTS[d.cut].top); if (tuck || (tuck == null && skirt)) return 1.5; } return L; }
@@ -175,7 +178,7 @@ export class Doll {
   repaint(design) { const l = this.parts[design.id || 'x']; if (!l?.tex) return false; l.d = design; l.tex.forEach((t, i) => { paintSide(t.image, design, resolve(design), l.win, !!i); t.needsUpdate = true; }); return true; }
 
   /** Skin well inside the cloth is left out. It carries on some way past every edge, as an armhole gapes when the arm moves. */
-  hidden(layers, edge = .35) { const h = new Uint8Array(bodyAt.n), sink = h.sink = new Float32Array(bodyAt.n); for (const l of layers) { const d = cutBody(l.cut), m = l.cut.sleeveW || l.cut.legW || l.cut.top ? .45 : .14; for (let i = 0; i < h.length; i++) { sink[i] = Math.max(sink[i], Math.min(.035, (d[i] + .06) * .4)); if (d[i] > (l.cut.legs && /^under/.test(l.cut.slot) && between(i) || l.cut.legs?.brief && between(i) ? .06 : l.under || /^under/.test(l.cut.slot) ? edge : m)) h[i] = 1; } } return h; }
+  hidden(layers, edge = .35) { const h = new Uint8Array(bodyAt.n), sink = h.sink = new Float32Array(bodyAt.n); for (const l of layers) { const d = cutBody(l.cut), thin = /straps|bra/.test(l.cut.top?.neck.type), m = l.cut.sleeveW || l.cut.legW || l.cut.top ? .45 : .14; for (let i = 0; i < h.length; i++) { sink[i] = Math.max(sink[i], l.cut.top && bodyAt.y[i] > 4.5 ? Math.min(.008 + (thin ? 0 : .052) * smooth(.9, 1.2, Math.abs(bodyAt.x[i])), d[i] + .02) : Math.min(.035, (d[i] + .06) * .4) + (l.cut.top && bodyAt.aw[i] < .5 ? .14 * (l.cut.top.neck.tri ? smooth(.3, .5, d[i]) : smooth(.1, .25, d[i])) * smooth(.3, .55, Math.abs(bodyAt.x[i])) : 0)); if (d[i] > (l.cut.legs && /^under/.test(l.cut.slot) && between(i) || l.cut.legs?.brief && between(i) ? .06 : l.under || /^under/.test(l.cut.slot) ? edge : m)) h[i] = 1; } } return h; }
   /** The skin, less what is well covered. Under cloth it is drawn in a little, so that it can't poke through. */
   bodyGeo(body, layers) {
     const { v, uv, f } = wholeSkin(), h = this.hidden(layers), ix = []; const P = new Float32Array(v.length * 3), N = new Float32Array(v.length * 3);
@@ -196,19 +199,26 @@ export class Doll {
     for (let i = 0; i < v.length; i++) for (let c = 0; c < 3; c++) { p[i * 3 + c] = P[v[i] * 3 + c]; N[i * 3 + c] = n[v[i] * 3 + c]; }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(f, 1)); return g;
   }
-  head(av, body, hat) {
+  head(av, body, hat, covered) {
     this.add(this.proxy('eyes', body), new THREE.MeshPhysicalMaterial({ map: tex('eye_' + (av.eyes || 'brown')), roughness: .25, clearcoat: 1, clearcoatRoughness: .04, transparent: true, alphaTest: .01 }), 'eyes', false);
     const two = (name, t, color, cut, clipPlane, rough = .55) => {
       const g = this.proxy(name, body), mk = o => new THREE.MeshStandardMaterial({ map: tex(t), color, roughness: rough, side: THREE.DoubleSide, clippingPlanes: clipPlane ? [clipPlane] : null, ...o });
       this.add(g, mk({ alphaTest: cut }), name); const s = this.add(g, mk({ transparent: true, depthWrite: false, alphaTest: .02 }), name, false); s.renderOrder = 2;
     };
+    const later = (name, draw) => { // some styles are fetched when first worn
+      if (hasPart(name)) return draw(); const on = this.body, p = loadPart(name).then(() => { if (this.body === on) draw(); }, () => 0);
+      pending.add(p); p.then(() => { pending.delete(p); window.dispatchEvent(new Event('tex')); });
+    };
     const hc = new THREE.Color(av.hairColor || '#35221a').multiplyScalar(1 / .305), bc = new THREE.Color(av.browColor || av.hairColor || '#35221a').multiplyScalar(.75 / .305);
     two('lash', 'lash', '#0b0808', .6);
     if (av.brows) two('brow.' + av.brows, av.brows, bc, .4);
+    const bh = new THREE.Color(av.beardColor || av.hairColor || '#35221a');
+    for (const b of covered ? [] : BEARDS[av.beard] || []) if (GROWN[b]) fuzz(this, body, b, bh); else later('hair.' + b, () => two('hair.' + b, b, bh.clone().multiplyScalar(1 / .305), .4, null, .7));
     let plane = null;
     if (hat && hat.clip !== false) { const q = EXTRAS.headFrame(this.fit), n = new THREE.Vector3(...q.up).negate(); const o = new THREE.Vector3(...q.at([0, hat.hairLine ?? .0, 0])); plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, o); }
     if (/^(afro01|curls)$/.test(av.hair) && !hat?.hideHair) this.curls(body, hc, av.hair === 'curls' ? .26 : hat && hat.clip !== false ? .45 : .95, plane);
-    else if (av.hair && !hat?.hideHair) two('hair.' + av.hair, av.hair, hc, .45, plane, .62);
+    else if (GROWN[av.hair]) { if (!hat?.hideHair) fuzz(this, body, av.hair, new THREE.Color(av.hairColor || '#35221a'), plane); }
+    else if (av.hair && !hat?.hideHair) { const id = av.hair; later('hair.' + id, () => two('hair.' + id, id, hc, .45, plane, .62)); } // the choice may change while a style is being fetched
     if (av.hair && hat?.hideHair) return;
     if (plane && /short|afro/.test(av.hair || '')) return;
   }

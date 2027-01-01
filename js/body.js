@@ -2,17 +2,24 @@
 // measures every point in "garment coordinates" so clothes can be cut to fit any body.
 import { info, data } from '../assets/model.js';
 
-const bin = Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer;
+const unpack = data => Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer, main = unpack(data);
 const cache = {};
 export function arr(name) {
   if (cache[name]) return cache[name];
   const m = info.arrays[name];
   if (!m) throw new Error('No model array ' + name);
+  const bin = m.bin || main;
   if (m.t === 'u16') return cache[name] = new Uint16Array(bin, m.o, m.n);
   if (m.t === 'u8') return cache[name] = new Uint8Array(bin, m.o, m.n);
   const q = new Int16Array(bin, m.o, m.n), f = new Float32Array(m.n);
   for (let i = 0; i < m.n; i++) f[i] = q[i] * m.s;
   return cache[name] = f;
+}
+/** Hairstyles that come in a file of their own, fetched when first worn. */
+export const hasPart = name => !!info.proxies[name];
+export async function loadPart(name) {
+  if (hasPart(name)) return; const x = await import(`../assets/hair/${name.replace('hair.', '')}.js`), bin = unpack(x.data);
+  for (const [k, m] of Object.entries(x.info.arrays)) info.arrays[k] = { ...m, bin }; Object.assign(info.proxies, x.info.proxies);
 }
 export { info };
 export const LAND = info.land;
@@ -208,6 +215,19 @@ export const FIGURE = { shoulders: [2.2, 1.9], breasts: [1, 1], waist: [1, 1], h
 /** Ends of the build and muscle sliders. Past 1 the morphs are stretched beyond what they were drawn for. */
 export const BUILD = [-1.6, 2.4], MUSCLE = [-1, 1.5];
 
+const swing = (d, a) => a ? [d[0] * Math.cos(a) - d[1] * Math.sin(a), d[1] * Math.cos(a) + d[0] * Math.sin(a), d[2]] : d; // turns a limb away from the body
+// skin points of the hands and lower arms, of whatever moves with an arm, and of the hips and thighs
+const HANDS = { l: [], r: [] }, ARMS = [], TRUNK = [];
+{
+  const I = arr('skinI'), W = arr('skinW');
+  for (let v = 0; v < NV; v++) {
+    let arm = 0, low = 0, left = 0;
+    for (let c = 0; c < 4; c++) { const b = info.bones[I[v * 4 + c]][0], w = W[v * 4 + c]; if (/^(upperarm|lowerarm|hand|index|middle|ring|pinky|thumb)/.test(b)) { arm += w; if (b.endsWith('_l')) left += w; if (!/^upperarm/.test(b)) low += w; } }
+    if (arm > 0) ARMS.push(v); if (v >= 13380) continue;
+    if (low > .9) HANDS[left > arm / 2 ? 'l' : 'r'].push(v); else if (!arm && ref[v * 3 + 1] < 3 && ref[v * 3 + 1] > -4) TRUNK.push(v);
+  }
+}
+
 /** avatar: {gender 0..1, height cm, build, muscle, figure:{shoulders, breasts, waist, hips, buttocks: -1..1}, shape, mood, face:{slider:-1..1}}, heel in dm */
 export function buildBody(av, poseName = 'relaxed', heel = 0) {
   const P = Float32Array.from(arr('base')), g = av.gender, f = 1 - g;
@@ -230,9 +250,9 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
 
   // pose
   const pose = POSES[poseName] || POSES.relaxed, nb = info.bones.length, j = info.bones.map((_, i) => jointOf(P, i));
-  const R = [], O = [], hp = Math.asin(clamp(heel / 2.1, 0, .8)) * 180 / Math.PI;
+  const out = { l: 0, r: 0 }, hp = Math.asin(clamp(heel / 2.1, 0, .8)) * 180 / Math.PI;
   const mir = s => s === 'l' ? 1 : -1;
-  for (let i = 0; i < nb; i++) {
+  let R, O, TT; const turn = () => { R = []; O = []; for (let i = 0; i < nb; i++) {
     const [name, par] = info.bones[i], sd = name.slice(-1), base = name.slice(0, -2), q = pose[sd];
     const PR = par < 0 ? ID : R[par], aim = (child, d) => {
       const rest = norm(mulV(PR, sub(j[boneIdx[child + '_' + sd]], j[i])));
@@ -240,8 +260,8 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
     };
     let r = PR;
     if (q && base === 'clavicle') { const a = norm(q.ua); r = mulM(rotZ(mir(sd) * 13 * smooth(-.85, .1, a[1])), PR); } // the shoulder rises with a lifted arm
-    else if (q && base === 'upperarm') r = aim('lowerarm', q.ua);
-    else if (q && base === 'lowerarm') r = aim('hand', q.fa);
+    else if (q && base === 'upperarm') r = aim('lowerarm', swing(q.ua, out[sd]));
+    else if (q && base === 'lowerarm') r = aim('hand', swing(q.fa, out[sd]));
     else if (q && base === 'hand') r = aim('middle_01', q.ha);
     else if (q && base === 'thigh') r = aim('calf', q.th);
     else if (q && base === 'calf') r = aim('foot', q.ca);
@@ -253,18 +273,26 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
     O[i] = par < 0 ? [0, 0, 0] : (() => { const d = mulV(R[par], sub(j[i], j[par])), o = O[par].w; return { w: [o[0] + d[0], o[1] + d[1], o[2] + d[2]] }; })();
     if (par < 0) O[i] = { w: j[i] };
   }
+  TT = R.map((r, i) => { const a = mulV(r, j[i]); return [O[i].w[0] - a[0], O[i].w[1] - a[1], O[i].w[2] - a[2]]; }); };
   const Q = new Float32Array(NV * 3), I = arr('skinI'), W = arr('skinW');
-  const TT = R.map((r, i) => { const a = mulV(r, j[i]); return [O[i].w[0] - a[0], O[i].w[1] - a[1], O[i].w[2] - a[2]]; });
-  let lo = 1e9;
-  for (let v = 0; v < NV; v++) {
+  const place = v => {
     const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2]; let X = 0, Y = 0, Z = 0;
     for (let c = 0; c < 4; c++) {
       const w = W[v * 4 + c]; if (!w) continue; const b = I[v * 4 + c], m = R[b], t = TT[b];
       X += w * (m[0] * x + m[1] * y + m[2] * z + t[0]); Y += w * (m[3] * x + m[4] * y + m[5] * z + t[1]); Z += w * (m[6] * x + m[7] * y + m[8] * z + t[2]);
     }
     Q[v * 3] = X; Q[v * 3 + 1] = Y; Q[v * 3 + 2] = Z;
-    if (v < 13380 && Y < lo) lo = Y;
+  };
+  turn(); for (let v = 0; v < NV; v++) place(v);
+  for (let q = 0; q < 4; q++) { // swing the arms out until the hands clear the hips
+    const wide = new Map(), key = v => Math.round(Q[v * 3 + 1] * 5) * 1000 + Math.round(Q[v * 3 + 2] * 5), deep = { l: 0, r: 0 };
+    for (const v of TRUNK) for (const k of [key(v), key(v) + 1, key(v) - 1]) { const x = Q[v * 3], w = wide.get(k) || [0, 0], s = x < 0 ? 1 : 0; w[s] = Math.max(w[s], Math.abs(x)); wide.set(k, w); }
+    for (const sd of ['l', 'r']) for (const v of HANDS[sd]) { const w = wide.get(key(v))?.[sd === 'l' ? 0 : 1]; if (w) deep[sd] = Math.max(deep[sd], w + .09 - Q[v * 3] * mir(sd)); }
+    if (deep.l < .01 && deep.r < .01) break;
+    for (const sd of ['l', 'r']) out[sd] = Math.min(.6, out[sd] + Math.max(0, deep[sd]) / 5);
+    turn(); for (const v of ARMS) place(v);
   }
+  let lo = 1e9; for (let v = 0; v < 13380; v++) lo = Math.min(lo, Q[v * 3 + 1]);
   const J = {};
   for (let v = 0; v < NV; v++) Q[v * 3 + 1] -= lo;
   info.bones.forEach((b, i) => { const w = O[i].w; J[b[0]] = [w[0], w[1] - lo, w[2]]; });
@@ -275,7 +303,7 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
 // knows the skin points next to it, and moves out until none of them is above it.
 const NEAR = 6, skinNear = (() => {
   const C = .25, key = (x, y, z) => (Math.floor(x / C) + 200) * 160000 + (Math.floor(y / C) + 200) * 400 + Math.floor(z / C) + 200, grid = new Map(), out = new Int32Array(T.n * NEAR).fill(-1);
-  for (const v of new Set(arr('body.v'))) { const k = key(ref[v * 3], ref[v * 3 + 1], ref[v * 3 + 2]); grid.has(k) ? grid.get(k).push(v) : grid.set(k, [v]); }
+  for (const v of new Set([...arr('body.v'), ...arr('gap.v')])) { const k = key(ref[v * 3], ref[v * 3 + 1], ref[v * 3 + 2]); grid.has(k) ? grid.get(k).push(v) : grid.set(k, [v]); }
   for (let i = 0; i < T.n; i++) {
     const x = TR[i * 3], y = TR[i * 3 + 1], z = TR[i * 3 + 2], l = [];
     for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const v of grid.get(key(x + a * C, y + b * C, z + c * C)) || []) { const d = Math.hypot(ref[v * 3] - x, ref[v * 3 + 1] - y, ref[v * 3 + 2] - z); if (d < C) l.push([d, v]); }
@@ -290,7 +318,15 @@ function clearSkin(t, Q) {
     if (h > up[i] && h > .5 * Math.hypot(x - h * N[i * 3], y - h * N[i * 3 + 1], z - h * N[i * 3 + 2])) up[i] = Math.min(h, .3); // only points above it, not ones further along a curve
   }
   for (let q = 0; q < 2; q++) { const b = up.slice(); for (let i = 0; i < T.n; i++) { let s = 0; for (let j = st[i]; j < st[i + 1]; j++) s += b[l[j]]; up[i] = Math.max(b[i], s / (st[i + 1] - st[i])); } }
-  for (let i = 0; i < T.n; i++) for (let c = 0; c < 3; c++) t[i * 3 + c] += N[i * 3 + c] * up[i];
+  // around the collarbone the tights bridge the hollows, which would leave straps in the air: let them down onto the skin
+  let down = new Float32Array(T.n);
+  for (let i = 0; i < T.n; i++) {
+    const w = smooth(.5, .2, T.at.aw[i]) * smooth(4.2, 4.6, T.at.y[i]); if (!w || up[i] || skinNear[i * NEAR + 2] < 0) continue;
+    let h = -1; for (let k = i * NEAR; k < (i + 1) * NEAR && skinNear[k] >= 0; k++) { const v = skinNear[k] * 3; h = Math.max(h, (Q[v] - t[i * 3]) * N[i * 3] + (Q[v + 1] - t[i * 3 + 1]) * N[i * 3 + 1] + (Q[v + 2] - t[i * 3 + 2]) * N[i * 3 + 2]); }
+    down[i] = Math.min(.25, Math.max(0, -h)) * w;
+  }
+  for (let q = 0; q < 1; q++) { const b = down.slice(); for (let i = 0; i < T.n; i++) { let s = 0; for (let j = st[i]; j < st[i + 1]; j++) s += b[l[j]]; down[i] = Math.min(b[i], s / (st[i + 1] - st[i])); } }
+  for (let i = 0; i < T.n; i++) for (let c = 0; c < 3; c++) t[i * 3 + c] += N[i * 3 + c] * (up[i] - down[i]);
   return t;
 }
 /** Vertices of a fitted part (hair, brows, lashes, eyes, shoes) on the posed body. */

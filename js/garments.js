@@ -21,7 +21,12 @@ function neckline(n, x, y, side) {
     case 'v': { const d = mix(ring(back), Math.max(NECK_Y - deep + ax * (deep / w) - y, ax - w) * .8, f); return d; }
     case 'square': return mix(ring(back), Math.max(ax - w, NECK_Y - deep - y), f);
     case 'strapless': { const top = (n.top ?? 4.25) + (n.sweet ? .28 * Math.exp(-(((ax - .8) / .5) ** 2)) - .1 : 0) * f; return top - y; }
-    case 'straps': { const top = (n.top ?? 4.3) + .25 * Math.exp(-(((ax - .85) / .5) ** 2)) * f, sx = n.at ?? 1.05, sw = n.strap ?? .09; return Math.max(top - y, Math.min(sw - Math.abs(ax - mix(sx, sx - .1, f)), y - 3)); }
+    case 'straps': { const top = (n.top ?? 4.3) + .25 * Math.exp(-(((ax - .85) / .5) ** 2)) * f, sx = n.at ?? 1.05, sw = (n.strap ?? .09) + .2 * f * (1 - f); return Math.max(top - y, Math.min(sw - Math.abs(ax - sx - .1 * f * smooth(5.5, 5, y)), y - 3)); }
+    case 'bra': { // cups in front, a band behind, straps that can lean in, meet or cross at the back
+      const hump = Math.exp(-(((ax - .85) / .5) ** 2)), front = n.tri ? Math.max(n.band, n.tri - Math.abs(ax - .85) * 1.7) : (n.top ?? 4.2) + (n.hump ?? .25) * hump - (n.dip ?? .15) * Math.exp(-((ax / (n.dipW ?? .4)) ** 2));
+      const sx = n.at ?? 1, sw = (n.strap ?? .09) + .2 * f * (1 - f), down = Math.max(0, 5.5 - y), behind = n.cross ? Math.abs(sx - down * n.cross) : Math.max(n.meet ?? 0, sx - down * (n.lean ?? .1));
+      const body = mix(n.back ?? 3.55, front, f) - y; if (n.bare) return body;
+      return Math.max(body, Math.min(sw - Math.abs(ax - mix(behind, sx - .1 * smooth(5.5, 5, y), f)), y - 3)); }
     case 'halter': { const top = mix(3.9, 4.35, f), sx = mix(1.1, .5, clamp((y - 4) / 1.7)); return Math.max(top - y, Math.min(.22 - Math.abs(ax - sx), f - .3, 5.95 - y), Math.min(y - 5.75, 5.95 - y)); }
     case 'off': return (n.top ?? 4.55) - y;
     case 'one': return 4.75 + x * .55 - y;
@@ -33,7 +38,7 @@ export function cutAt(s, at, i) {
   const x = at.x[i], y = at.y[i], side = at.side[i], arm = at.arm[i], leg = at.leg[i], isArm = at.aw[i] > .5;
   let d = 9;
   if (s.top) {
-    const t = s.top, bare = ['strapless', 'straps', 'halter', 'one'].includes(t.neck.type);
+    const t = s.top, bare = ['strapless', 'straps', 'halter', 'one', 'bra'].includes(t.neck.type);
     const sl = t.sleeve;
     if (t.neck.type === 'off') d = isArm || Math.abs(x) > SH[0] ? Math.min(4.75 - y + .1, (sl - arm) * ARM_LEN) : neckline(t.neck, x, y, side);
     else {
@@ -123,12 +128,13 @@ export class Fitting {
   /** Cloth following the body. Returns an interleaved mesh. */
   shell(s, d) {
     const at = T.at, n = T.n, N = this.N, base = this.base, ease = s.ease ?? .05, gap = s.gap ?? .03;
+    const thin = ['straps', 'bra'].includes(s.top?.neck.type), hold = new Float32Array(T.n).fill(gap); if (thin) for (let i = 0; i < T.n; i++) hold[i] += .015 * smooth(4.2, 4.6, at.y[i]); // narrow straps lie on top of the shoulder, or skin would show through them
     const near = new Uint8Array(n); for (let i = 0; i < n; i++) near[i] = d[i] > -.7;
     const off = new Float32Array(n), P = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       // less ease where cloth rests on the shoulders or is held by a band
       const rest = at.aw[i] < .5 ? 1 - .7 * smooth(4.4, 5.2, at.y[i]) : mix(.35, 1, smooth(0, .8, at.arm[i]));
-      off[i] = this.clear[i] + gap + ease * rest;
+      off[i] = this.clear[i] + hold[i] + ease * rest;
       for (let c = 0; c < 3; c++) P[i * 3 + c] = base[i * 3 + c] + N[i * 3 + c] * off[i];
     }
     const { st, l } = T.nb, cl = this.soft(near), relax = (it, k = .6) => {
@@ -180,7 +186,7 @@ export class Fitting {
     if (s.legW) widen('l', s.legW, .12, i => at.aw[i] < .5 && at.y[i] < LAND.crotch + .3);
     if (s.sleeveW || s.legW) relax(1, .5);
     for (let i = 0; i < n; i++) if (near[i]) { // never let cloth sink into what is underneath
-      const q = i * 3, h = (P[q] - base[q]) * N[q] + (P[q + 1] - base[q + 1]) * N[q + 1] + (P[q + 2] - base[q + 2]) * N[q + 2], m = cl[i] + gap;
+      const q = i * 3, h = (P[q] - base[q]) * N[q] + (P[q + 1] - base[q + 1]) * N[q + 1] + (P[q + 2] - base[q + 2]) * N[q + 2], m = cl[i] + hold[i];
       if (h < m) for (let c = 0; c < 3; c++) P[q + c] += N[q + c] * (m - h);
       if (P[q + 1] < .015) P[q + 1] = .015;
     }
