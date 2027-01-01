@@ -239,7 +239,8 @@ export function buildBody(av, poseName = 'relaxed', heel = 0) {
       return mulM(rotBetween(rest, norm([d[0] * mir(sd), d[1], d[2]])), PR);
     };
     let r = PR;
-    if (q && base === 'upperarm') r = aim('lowerarm', q.ua);
+    if (q && base === 'clavicle') { const a = norm(q.ua); r = mulM(rotZ(mir(sd) * 13 * smooth(-.85, .1, a[1])), PR); } // the shoulder rises with a lifted arm
+    else if (q && base === 'upperarm') r = aim('lowerarm', q.ua);
     else if (q && base === 'lowerarm') r = aim('hand', q.fa);
     else if (q && base === 'hand') r = aim('middle_01', q.ha);
     else if (q && base === 'thigh') r = aim('calf', q.th);

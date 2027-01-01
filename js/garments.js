@@ -48,7 +48,7 @@ export function cutAt(s, at, i) {
   if (s.legs) {
     const l = s.legs;
     if (!s.top) d = isArm ? -1 : Math.min(d, l.waist - y);
-    if (l.brief) d = Math.min(d, (y - (LAND.crotch - .12) - (Math.abs(x) - .28) * l.brief) * .7);
+    if (l.brief) d = Math.min(d, (y - (LAND.crotch - .12) - Math.max(0, Math.abs(x) - .28) * l.brief) * .7);
     else d = Math.min(d, (l.end - leg) * LEG_LEN);
   }
   if (s.band) { const [a, b] = s.band.r; d = s.band.on === 'arm' ? (at.aw[i] > .5 ? Math.min(arm - a, b - arm) * ARM_LEN : -1) : at.lw[i] > .3 || y < 0 ? Math.min((leg - a) * LEG_LEN, (b - leg) * LEG_LEN) : -1; if (s.band.only && x * s.band.only < 0) d = -1; }
@@ -97,6 +97,7 @@ function clip(pos, nrm, d, thick) {
 
 // how much each point belongs to the place where the legs meet
 const CROTCH = Float32Array.from({ length: T.n }, (_, i) => { const at = T.at, w = smooth(.62, .2, Math.abs(at.x[i])) * smooth(LAND.crotch - .8, LAND.crotch - .3, at.y[i]) * smooth(LAND.crotch + .6, LAND.crotch + .1, at.y[i]); return at.aw[i] < .1 && w > .01 ? w : 0; });
+const CROTCH_LOW = CROTCH.map((w, i) => w * smooth(.4, .1, T.at.y[i] - LAND.crotch)); // briefs: only the underside
 
 // ---------------------------------------------------------------- outfit context: one posed body, dressed from the inside out
 export class Fitting {
@@ -183,8 +184,8 @@ export class Fitting {
       if (h < m) for (let c = 0; c < 3; c++) P[q + c] += N[q + c] * (m - h);
       if (P[q + 1] < .015) P[q + 1] = .015;
     }
-    if (s.legs && !s.legs.brief) { // where the legs meet, ease the cloth into a smooth arch; the skin there is out of sight
-      const w = CROTCH, mid = (this.J.thigh_l[0] + this.J.thigh_r[0]) / 2;
+    if (s.legs) { // where the legs meet, ease the cloth into a smooth arch; the skin there is out of sight
+      const w = s.legs.brief ? CROTCH_LOW : CROTCH, mid = (this.J.thigh_l[0] + this.J.thigh_r[0]) / 2;
       for (let q = 0; q < 24; q++) {
         const B = Float32Array.from(P);
         for (let i = 0; i < n; i++) if (w[i]) for (let c = 0; c < 3; c++) { let m = 0; for (let j = st[i]; j < st[i + 1]; j++) m += B[l[j] * 3 + c]; P[i * 3 + c] += (m / (st[i + 1] - st[i]) - B[i * 3 + c]) * w[i] * .7; }

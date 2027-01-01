@@ -10,7 +10,7 @@ import { icon, hedgehog } from './art.js';
 import { h, swatches, slider, toast, ask } from './app.js';
 
 const S = 1000, CLOTH = ['cotton', 'denim', 'knit', 'silk', 'leather', 'velvet', 'wool', 'sequin', 'metal', 'fur', 'latex', 'sheer'];
-const KINDS = { Tops: 'tee', Jackets: 'denimjacket', Pants: 'jeans', Skirts: 'circle', Dresses: 'sundress', 'One-pieces': 'overalls', 'Socks & boots': 'hightops' };
+const KINDS = { Tops: 'tee', Jackets: 'denimjacket', Pants: 'jeans', Skirts: 'circle', Dresses: 'sundress', 'One-pieces': 'overalls', Underwear: 'boxers', 'Socks & boots': 'hightops' };
 const sample = cut => { const i = ITEMS.find(i => i.cut === cut); return i ? sprite(i.id) : {}; };
 const cv = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
 

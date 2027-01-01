@@ -9,7 +9,7 @@ import base64, json, os, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-from even_skin import even_skin
+from even_skin import even_skin, close_seams
 
 D = sys.argv[1].rstrip('/') + '/'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
@@ -264,6 +264,9 @@ def skin(src, dst, S=2048):
         for q in quads: d.polygon([(T[i, 0] * S, (1 - T[i, 1]) * S) for i in q], fill=255)
         return np.asarray(g) > 0
     r = even_skin(r, area(bodyT), area(gapT))
+    vert = np.zeros(len(T), int); allF, allT = np.concatenate([body, gap]), np.concatenate([bodyT, gapT]); vert[allT.ravel()] = allF.ravel()
+    face = (base[vert, 1] > 6.6) & (base[vert, 2] > 0)
+    r = close_seams(r, np.stack([T[:, 0] * S, (1 - T[:, 1]) * S], 1), tris(allT), vert, face)
     Image.fromarray(r.astype('uint8')).save(f'{OUT}/tex/{dst}.webp', quality=84, method=6)
 skin('young_lightskinned_female_diffuse', 'skinF')
 skin('young_lightskinned_male_diffuse', 'skinM')
